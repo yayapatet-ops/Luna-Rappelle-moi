@@ -199,14 +199,7 @@ fun LunaApp(
          } else if (looksLikePersonalRecallQuestion(question)) {
           messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question au serveur IA, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande sans donnée personnelle.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
          } else {
-          val serverUrl = readServerUrl()
-          val token = readAccessToken()
-          if (serverUrl.isBlank() || token.isBlank()) {
-           messages = messages + ChatMessage("Je n’ai trouvé aucun souvenir correspondant. Le serveur sécurisé de Luna n’est pas encore configuré. Termine sa mise en place dans les réglages (⚙️). Tes souvenirs restent sur ce téléphone.", false, "MÉMOIRE LOCALE")
-          } else {
-           val answer = withTimeout(25000) { withContext(Dispatchers.IO) { askOpenAI(serverUrl, token, question) } }
-           messages = messages + ChatMessage(answer, false, "RÉPONSE DE LUNA · OPENAI")
-          }
+          messages = messages + ChatMessage("Je n’ai pas trouvé de souvenir correspondant dans ton carnet. Pour protéger ta vie privée et garantir que Luna reste entièrement gratuite, aucune question n’est envoyée à un service externe. Tu peux ajouter cette information à tes souvenirs, puis me la demander à nouveau. 🌙", false, "RECHERCHE LOCALE · AUCUN APPEL EXTERNE")
          }
         } catch (e: TimeoutCancellationException) {
           messages = messages + ChatMessage("Le serveur IA met trop de temps à répondre. J’ai arrêté la tentative. Réessaie dans un instant.", false, "OPENAI · DÉLAI MAXIMAL DE 25 SECONDES")
@@ -226,7 +219,7 @@ fun LunaApp(
       }) { Icon(Icons.Default.Send, contentDescription = "Envoyer", tint = Violet) }
      }
      Spacer(Modifier.height(6.dp))
-     Text("Les souvenirs sont recherchés d’abord sur ton téléphone. Seule ta question générale est envoyée au serveur OpenAI si aucun souvenir ne correspond.", color = Muted, fontSize = 10.sp)
+     Text("Toutes les recherches restent sur ton téléphone. Aucun appel à une IA externe, aucun frais d’API.", color = Muted, fontSize = 10.sp)
     } else {
      OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Chercher dans mes souvenirs…", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Rechercher", tint = Violet) }, singleLine = true, shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF51436A), focusedTextColor = Lilac, unfocusedTextColor = Lilac, cursorColor = Violet))
      Spacer(Modifier.height(18.dp))
