@@ -273,7 +273,7 @@ fun LunaApp(
 private suspend fun askGemini(apiKey: String, question: String): String {
  val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
  val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-  requestMethod = "POST"; connectTimeout = 30000; readTimeout = 120000; doOutput = true
+  requestMethod = "POST"; connectTimeout = 5000; readTimeout = 10000; doOutput = true
   setRequestProperty("Content-Type", "application/json")
   setRequestProperty("x-goog-api-key", apiKey)
  }
@@ -281,7 +281,7 @@ private suspend fun askGemini(apiKey: String, question: String): String {
   val systemPrompt = "Tu es Luna, une assistante chaleureuse, claire et bienveillante qui parle français. Réponds naturellement et utilement. Tu n'as accès à aucun souvenir personnel de l'utilisateur sauf si celui-ci l'écrit explicitement dans sa question. N'invente jamais de faits. Pour les questions de santé, sécurité ou finance, reste prudente."
   val body = JSONObject().put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", systemPrompt))))
    .put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", org.json.JSONArray().put(JSONObject().put("text", question)))))
-   .put("generationConfig", JSONObject().put("maxOutputTokens", 1200))
+   .put("generationConfig", JSONObject().put("maxOutputTokens", 700))
   connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
   val status = connection.responseCode
   val stream = if (status in 200..299) connection.inputStream else connection.errorStream
