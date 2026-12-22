@@ -185,12 +185,12 @@ fun LunaApp(
           if (key.isBlank()) {
            messages = messages + ChatMessage("Je n’ai trouvé aucun souvenir correspondant. Pour répondre aux questions générales, ajoute ta clé Gemini dans les réglages (⚙️). Tes souvenirs ne sont pas transmis à Google.", false, "MÉMOIRE LOCALE")
           } else {
-           val answer = withTimeout(2000) { withContext(Dispatchers.IO) { askGemini(key, question) } }
+           val answer = withTimeout(6000) { withContext(Dispatchers.IO) { askGemini(key, question) } }
            messages = messages + ChatMessage(answer, false, "RÉPONSE DE GEMINI")
           }
          }
         } catch (e: TimeoutCancellationException) {
-          messages = messages + ChatMessage("Gemini n’a pas répondu en 2 secondes. Je m’arrête tout de suite pour ne pas te faire attendre. Réessaie un peu plus tard.", false, "GEMINI · DÉLAI DE 2 SECONDES")
+          messages = messages + ChatMessage("Gemini met trop de temps à répondre. J’ai arrêté la tentative pour ne pas te faire attendre davantage. Réessaie dans un instant.", false, "GEMINI · DÉLAI MAXIMAL DE 6 SECONDES")
         } catch (e: Exception) {
          val raw = e.message ?: "erreur inconnue"
          val diagnostic = when {
@@ -277,9 +277,9 @@ fun LunaApp(
 }
 
 private suspend fun askGemini(apiKey: String, question: String): String {
- val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+ val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
  val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-  requestMethod = "POST"; connectTimeout = 1000; readTimeout = 1000; doOutput = true
+  requestMethod = "POST"; connectTimeout = 3000; readTimeout = 5000; doOutput = true
   setRequestProperty("Content-Type", "application/json")
   setRequestProperty("x-goog-api-key", apiKey)
  }
@@ -287,7 +287,7 @@ private suspend fun askGemini(apiKey: String, question: String): String {
   val systemPrompt = "Tu es Luna, une assistante chaleureuse, claire et bienveillante qui parle français. Réponds naturellement et utilement. Tu n'as accès à aucun souvenir personnel de l'utilisateur sauf si celui-ci l'écrit explicitement dans sa question. N'invente jamais de faits. Pour les questions de santé, sécurité ou finance, reste prudente."
   val body = JSONObject().put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", systemPrompt))))
    .put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", org.json.JSONArray().put(JSONObject().put("text", question)))))
-   .put("generationConfig", JSONObject().put("maxOutputTokens", 250))
+   .put("generationConfig", JSONObject().put("maxOutputTokens", 180))
   connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
   val status = connection.responseCode
   val stream = if (status in 200..299) connection.inputStream else connection.errorStream
