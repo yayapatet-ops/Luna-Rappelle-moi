@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
  private val database by lazy { Room.databaseBuilder(applicationContext, LunaDatabase::class.java, "luna-memories.db").build() }
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  purgeLegacyGeminiKey()
   setContent {
    LunaApp(
     loadMemories = { database.memoryDao().all() },
@@ -71,6 +72,13 @@ class MainActivity : ComponentActivity() {
     askOpenAI = { serverUrl, token, question -> askLunaServer(serverUrl, token, question) }
    )
   }
+ }
+ private fun purgeLegacyGeminiKey() {
+  try {
+   val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+   if (store.containsAlias("luna_gemini_api_key")) store.deleteEntry("luna_gemini_api_key")
+  } catch (_: Exception) { }
+  getSharedPreferences("luna_secure", MODE_PRIVATE).edit().remove("api_iv").remove("api_data").apply()
  }
  private fun getOrCreateSecretKey(): SecretKey {
   val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
