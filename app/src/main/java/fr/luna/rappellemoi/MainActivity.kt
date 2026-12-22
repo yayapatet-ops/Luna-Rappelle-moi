@@ -64,15 +64,17 @@ class MainActivity : ComponentActivity() {
     loadMemories = { database.memoryDao().all() },
     searchMemories = { query -> findRelevantMemories(query, database.memoryDao().all()) },
     saveMemory = { title, details -> database.memoryDao().insert(Memory(title = title, details = details)) },
-    readApiKey = { readEncryptedApiKey() },
-    saveApiKey = { saveEncryptedApiKey(it) },
-    askGemini = { key, question -> askGemini(key, question) }
+    readServerUrl = { getSharedPreferences("luna_secure", MODE_PRIVATE).getString("server_url", "") ?: "" },
+    saveServerUrl = { getSharedPreferences("luna_secure", MODE_PRIVATE).edit().putString("server_url", it).apply() },
+    readAccessToken = { readEncryptedAccessToken() },
+    saveAccessToken = { saveEncryptedAccessToken(it) },
+    askOpenAI = { serverUrl, token, question -> askLunaServer(serverUrl, token, question) }
    )
   }
  }
  private fun getOrCreateSecretKey(): SecretKey {
   val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-  val alias = "luna_gemini_api_key"
+  val alias = "luna_access_token_key"
   val existing = store.getKey(alias, null) as? SecretKey
   if (existing != null) return existing
   val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -80,18 +82,23 @@ class MainActivity : ComponentActivity() {
    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
   return generator.generateKey()
  }
- private fun saveEncryptedApiKey(value: String) {
+ private fun saveEncryptedAccessToken(value: String) {
+  val prefs = getSharedPreferences("luna_secure", MODE_PRIVATE)
+  if (value.isBlank()) {
+   prefs.edit().remove("access_iv").remove("access_data").remove("api_iv").remove("api_data").apply()
+   return
+  }
   val cipher = Cipher.getInstance("AES/GCM/NoPadding")
   cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
   val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-  getSharedPreferences("luna_secure", MODE_PRIVATE).edit()
-   .putString("api_iv", Base64.getEncoder().encodeToString(cipher.iv))
-   .putString("api_data", Base64.getEncoder().encodeToString(encrypted)).apply()
+  prefs.edit().putString("access_iv", Base64.getEncoder().encodeToString(cipher.iv))
+   .putString("access_data", Base64.getEncoder().encodeToString(encrypted))
+   .remove("api_iv").remove("api_data").apply()
  }
- private fun readEncryptedApiKey(): String {
+ private fun readEncryptedAccessToken(): String {
   val prefs = getSharedPreferences("luna_secure", MODE_PRIVATE)
-  val iv = prefs.getString("api_iv", null) ?: return ""
-  val data = prefs.getString("api_data", null) ?: return ""
+  val iv = prefs.getString("access_iv", null) ?: return ""
+  val data = prefs.getString("access_data", null) ?: return ""
   return try {
    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
    cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, Base64.getDecoder().decode(iv)))
@@ -113,9 +120,11 @@ fun LunaApp(
  loadMemories: suspend () -> List<Memory>,
  searchMemories: suspend (String) -> List<Memory>,
  saveMemory: suspend (String, String) -> Unit,
- readApiKey: () -> String,
- saveApiKey: (String) -> Unit,
- askGemini: suspend (String, String) -> String
+ readServerUrl: () -> String,
+ saveServerUrl: (String) -> Unit,
+ readAccessToken: () -> String,
+ saveAccessToken: (String) -> Unit,
+ askOpenAI: suspend (String, String, String) -> String
 ) {
  var memories by remember { mutableStateOf<List<Memory>>(emptyList()) }
  var query by remember { mutableStateOf("") }
@@ -126,8 +135,9 @@ fun LunaApp(
  var showChat by remember { mutableStateOf(true) }
  var title by remember { mutableStateOf("") }
  var details by remember { mutableStateOf("") }
- var apiKeyInput by remember { mutableStateOf("") }
- var hasApiKey by remember { mutableStateOf(readApiKey().isNotBlank()) }
+ var serverUrlInput by remember { mutableStateOf(readServerUrl()) }
+ var accessTokenInput by remember { mutableStateOf(readAccessToken()) }
+ var hasServerConfig by remember { mutableStateOf(readServerUrl().isNotBlank() && readAccessToken().isNotBlank()) }
  var busy by remember { mutableStateOf(false) }
  var notice by remember { mutableStateOf("Tes souvenirs restent sur ton téléphone.") }
  val scope = rememberCoroutineScope()
@@ -140,7 +150,7 @@ fun LunaApp(
      Box(Modifier.size(48.dp).background(Color(0xFF30234B), CircleShape), contentAlignment = Alignment.Center) { Text("☾", color = Violet, fontSize = 30.sp) }
      Spacer(Modifier.width(12.dp))
      Column(Modifier.weight(1f)) { Text("Luna", color = Lilac, fontSize = 27.sp, fontWeight = FontWeight.SemiBold); Text("RAPPELLE-MOI", color = Muted, fontSize = 10.sp, letterSpacing = 3.sp) }
-     IconButton(onClick = { apiKeyInput = readApiKey(); showSettings = true }) { Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = Violet) }
+     IconButton(onClick = { serverUrlInput = readServerUrl(); accessTokenInput = readAccessToken(); showSettings = true }) { Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = Violet) }
     }
     Spacer(Modifier.height(18.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,35 +189,36 @@ fun LunaApp(
           val answer = local.take(3).joinToString("\n\n") { "• ${it.title}\n${it.details}" }
           messages = messages + ChatMessage(answer, false, "SOUVENIR LOCAL · NON ENVOYÉ À L’IA")
          } else if (looksLikePersonalRecallQuestion(question)) {
-          messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question à Gemini, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande sans donnée personnelle.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
+          messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question au serveur IA, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande sans donnée personnelle.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
          } else {
-          val key = readApiKey()
-          if (key.isBlank()) {
-           messages = messages + ChatMessage("Je n’ai trouvé aucun souvenir correspondant. Pour répondre aux questions générales, ajoute ta clé Gemini dans les réglages (⚙️). Tes souvenirs ne sont pas transmis à Google.", false, "MÉMOIRE LOCALE")
+          val serverUrl = readServerUrl()
+          val token = readAccessToken()
+          if (serverUrl.isBlank() || token.isBlank()) {
+           messages = messages + ChatMessage("Je n’ai trouvé aucun souvenir correspondant. Le serveur sécurisé de Luna n’est pas encore configuré. Termine sa mise en place dans les réglages (⚙️). Tes souvenirs restent sur ce téléphone.", false, "MÉMOIRE LOCALE")
           } else {
-           val answer = withTimeout(6000) { withContext(Dispatchers.IO) { askGemini(key, question) } }
-           messages = messages + ChatMessage(answer, false, "RÉPONSE DE GEMINI")
+           val answer = withTimeout(25000) { withContext(Dispatchers.IO) { askOpenAI(serverUrl, token, question) } }
+           messages = messages + ChatMessage(answer, false, "RÉPONSE DE LUNA · OPENAI")
           }
          }
         } catch (e: TimeoutCancellationException) {
-          messages = messages + ChatMessage("Gemini met trop de temps à répondre. J’ai arrêté la tentative pour ne pas te faire attendre davantage. Réessaie dans un instant.", false, "GEMINI · DÉLAI MAXIMAL DE 6 SECONDES")
+          messages = messages + ChatMessage("Le serveur IA met trop de temps à répondre. J’ai arrêté la tentative. Réessaie dans un instant.", false, "OPENAI · DÉLAI MAXIMAL DE 25 SECONDES")
         } catch (e: Exception) {
          val raw = e.message ?: "erreur inconnue"
          val diagnostic = when {
            e is java.net.SocketTimeoutException -> "La connexion a dépassé le délai réseau."
-           e is java.net.UnknownHostException -> "Le téléphone ne parvient pas à trouver le serveur Google. Vérifie Internet ou le DNS."
-           e is javax.net.ssl.SSLException -> "La connexion sécurisée à Google a échoué."
-           raw.contains("high demand", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) || raw.contains("503") || raw.contains("429") -> "Gemini est très sollicité ou temporairement indisponible. Réessaie plus tard."
+           e is java.net.UnknownHostException -> "Le téléphone ne parvient pas à joindre le serveur. Vérifie Internet ou la configuration."
+           e is javax.net.ssl.SSLException -> "La connexion sécurisée au serveur a échoué."
+           raw.contains("high demand", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) || raw.contains("503") || raw.contains("429") -> "Le service IA est très sollicité ou temporairement indisponible. Réessaie plus tard."
            else -> "${e.javaClass.simpleName} : $raw"
           }
-          messages = messages + ChatMessage("Je n’arrive pas à obtenir une réponse de Gemini. $diagnostic", false, "DIAGNOSTIC CONNEXION IA")
+          messages = messages + ChatMessage("Je n’arrive pas à obtenir une réponse de Luna. $diagnostic", false, "DIAGNOSTIC CONNEXION IA")
         }
         busy = false
        }
       }) { Icon(Icons.Default.Send, contentDescription = "Envoyer", tint = Violet) }
      }
      Spacer(Modifier.height(6.dp))
-     Text("Les souvenirs sont recherchés d’abord sur ton téléphone. Seule ta question est envoyée à Gemini si aucun souvenir ne correspond.", color = Muted, fontSize = 10.sp)
+     Text("Les souvenirs sont recherchés d’abord sur ton téléphone. Seule ta question générale est envoyée au serveur OpenAI si aucun souvenir ne correspond.", color = Muted, fontSize = 10.sp)
     } else {
      OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Chercher dans mes souvenirs…", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Rechercher", tint = Violet) }, singleLine = true, shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF51436A), focusedTextColor = Lilac, unfocusedTextColor = Lilac, cursorColor = Violet))
      Spacer(Modifier.height(18.dp))
@@ -259,48 +270,50 @@ fun LunaApp(
    if (showSettings) {
     AlertDialog(onDismissRequest = { showSettings = false }, containerColor = Panel, title = { Text("Réglages de Luna 🌙", color = Lilac) }, text = {
      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("Clé API Gemini", color = Violet, fontWeight = FontWeight.SemiBold)
-      OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Colle ta clé ici") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-      Text("La clé est chiffrée et conservée sur cet appareil. Elle n’est pas enregistrée dans GitHub. Attention : une clé utilisée dans une application mobile peut être extraite par un appareil compromis. Surveille ton quota dans Google AI Studio.", color = Muted, fontSize = 11.sp)
-      Text(if (hasApiKey) "Une clé est actuellement enregistrée." else "Aucune clé enregistrée.", color = if (hasApiKey) Violet else Muted, fontSize = 12.sp)
+      Text("Adresse du serveur Luna", color = Violet, fontWeight = FontWeight.SemiBold)
+      OutlinedTextField(value = serverUrlInput, onValueChange = { serverUrlInput = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("https://ton-serveur.workers.dev") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+      Text("Code d’accès du serveur", color = Violet, fontWeight = FontWeight.SemiBold)
+      OutlinedTextField(value = accessTokenInput, onValueChange = { accessTokenInput = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Code secret du serveur") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+      Text("Le code d’accès est chiffré sur cet appareil. La clé OpenAI reste uniquement sur le serveur, jamais dans l’application. Les souvenirs personnels ne sont pas envoyés à l’IA.", color = Muted, fontSize = 11.sp)
+      Text(if (hasServerConfig) "Serveur configuré sur cet appareil." else "Serveur non configuré.", color = if (hasServerConfig) Violet else Muted, fontSize = 12.sp)
      }
     }, confirmButton = {
      TextButton(onClick = {
-      saveApiKey(apiKeyInput.trim()); hasApiKey = apiKeyInput.isNotBlank(); showSettings = false
+      saveServerUrl(serverUrlInput.trim().trimEnd('/')); saveAccessToken(accessTokenInput.trim())
+      hasServerConfig = serverUrlInput.isNotBlank() && accessTokenInput.isNotBlank(); showSettings = false
      }) { Text("Enregistrer", color = Violet) }
     }, dismissButton = {
-     TextButton(onClick = { apiKeyInput = ""; saveApiKey(""); hasApiKey = false; showSettings = false }) { Text("Effacer la clé", color = Muted) }
+     TextButton(onClick = {
+      serverUrlInput = ""; accessTokenInput = ""; saveServerUrl(""); saveAccessToken(""); hasServerConfig = false; showSettings = false
+     }) { Text("Effacer la configuration", color = Muted) }
     })
    }
   }
  }
 }
 
-private suspend fun askGemini(apiKey: String, question: String): String {
- val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
+private suspend fun askLunaServer(serverUrl: String, accessToken: String, question: String): String {
+ val base = serverUrl.trim().trimEnd('/')
+ if (!base.startsWith("https://")) throw IllegalArgumentException("L’adresse du serveur doit commencer par https://")
+ val endpoint = URL("$base/chat")
  val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-  requestMethod = "POST"; connectTimeout = 3000; readTimeout = 5000; doOutput = true
+  requestMethod = "POST"; connectTimeout = 5000; readTimeout = 20000; doOutput = true
   setRequestProperty("Content-Type", "application/json")
-  setRequestProperty("x-goog-api-key", apiKey)
+  setRequestProperty("Authorization", "Bearer $accessToken")
  }
  try {
-  val systemPrompt = "Tu es Luna, une assistante chaleureuse, claire et bienveillante qui parle français. Réponds naturellement et utilement. Tu n'as accès à aucun souvenir personnel de l'utilisateur sauf si celui-ci l'écrit explicitement dans sa question. N'invente jamais de faits. Pour les questions de santé, sécurité ou finance, reste prudente."
-  val body = JSONObject().put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", systemPrompt))))
-   .put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", org.json.JSONArray().put(JSONObject().put("text", question)))))
-   .put("generationConfig", JSONObject().put("maxOutputTokens", 180))
+  val body = JSONObject().put("question", question)
   connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
   val status = connection.responseCode
   val stream = if (status in 200..299) connection.inputStream else connection.errorStream
   val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
   val json = JSONObject(response.ifBlank { "{}" })
   if (status !in 200..299) {
-   val message = json.optJSONObject("error")?.optString("message") ?: "Erreur HTTP $status"
+   val message = json.optString("error", "Erreur HTTP $status")
    throw IllegalStateException(message)
   }
-  val candidates = json.optJSONArray("candidates") ?: throw IllegalStateException("Gemini n'a pas renvoyé de réponse.")
-  val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: throw IllegalStateException("Réponse Gemini vide.")
-  val answer = buildString { for (i in 0 until parts.length()) { val part = parts.optJSONObject(i); if (part != null) append(part.optString("text", "")) } }.trim()
-  if (answer.isBlank()) throw IllegalStateException("Réponse Gemini vide.")
+  val answer = json.optString("answer", "").trim()
+  if (answer.isBlank()) throw IllegalStateException("Le serveur n’a pas renvoyé de réponse.")
   return answer
  } finally { connection.disconnect() }
 }
