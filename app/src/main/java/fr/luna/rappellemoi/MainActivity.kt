@@ -41,12 +41,8 @@ class MainActivity : ComponentActivity() {
   super.onCreate(savedInstanceState)
   setContent {
    LunaApp({ database.memoryDao().all() }, { query ->
-    val ignored = setOf("de", "du", "des", "la", "le", "les", "un", "une", "ma", "mon", "mes", "a", "au", "aux", "et", "en", "pour", "dans", "sur", "l")
-    val terms = normalizeSearch(query).split(" ").filter { it.length > 1 && it !in ignored }
-    database.memoryDao().all().filter { memory ->
-     val text = normalizeSearch(memory.title + " " + memory.details)
-     terms.isNotEmpty() && terms.all { text.contains(it) }
-    }
+    val allMemories = database.memoryDao().all()
+    findRelevantMemories(query, allMemories)
    }) { title, details ->
     database.memoryDao().insert(Memory(title = title, details = details))
    }
@@ -135,4 +131,44 @@ fun LunaApp(loadMemories: suspend () -> List<Memory>, searchMemories: suspend (S
 private fun normalizeSearch(value: String): String {
  val noAccents = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
  return noAccents.replace("'", " ").replace("’", " ").replace("-", " ").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
+}
+
+private val semanticGroups = listOf(
+ setOf("anniversaire", "anniversaires", "naissance", "ne", "nee", "date", "bougie", "feter", "fete"),
+ setOf("cherie", "chere", "compagne", "conjointe", "partenaire", "femme", "amoureuse", "copine", "epouse"),
+ setOf("ami", "amie", "copain", "copine", "collegue", "famille", "frere", "soeur", "mere", "pere"),
+ setOf("adresse", "habite", "domicile", "maison", "appartement", "lieu"),
+ setOf("telephone", "portable", "numero", "mobile"),
+ setOf("achat", "achete", "commande", "commande", "prix", "facture", "paye"),
+ setOf("rendez", "rdv", "reservation", "meeting", "reunion"),
+ setOf("recette", "cuisine", "ingredient", "plat", "manger")
+)
+private val searchStopWords = setOf(
+ "de","du","des","la","le","les","un","une","ma","mon","mes","a","au","aux","et","en","pour","dans","sur","l",
+ "quel","quelle","quels","quelles","est","sont","cest","ce","cet","cette","ces","que","qui","quoi","quand",
+ "comment","combien","ou","je","tu","il","elle","on","nous","vous","ils","elles","me","te","se","son","sa",
+ "ses","leur","leurs","dois","doit","retenir","rappelle","rappeler","souvenir","souvenirs","trouver","donne",
+ "moi","dis","dit","aura","aurait","sera","serait","peux","peut","pourrais","avoir","faire","fait","environ"
+)
+private fun findRelevantMemories(query: String, memories: List<Memory>): List<Memory> {
+ val normalizedQuery = normalizeSearch(query)
+ val queryWords = normalizedQuery.split(" ").filter { it.length > 1 && it !in searchStopWords && !it.all(Char::isDigit) }
+ if (queryWords.isEmpty()) return emptyList()
+ val groups = queryWords.map { word ->
+  semanticGroups.firstOrNull { word in it } ?: setOf(word)
+ }.distinct()
+ val scored = memories.mapNotNull { memory ->
+  val text = normalizeSearch(memory.title + " " + memory.details)
+  val words = text.split(" ").toSet()
+  var score = 0
+  var matchedGroups = 0
+  groups.forEach { group ->
+   val direct = group.any { candidate -> words.any { it == candidate || (candidate.length >= 5 && it.startsWith(candidate.take(5))) } }
+   if (direct) { score += 3; matchedGroups++ }
+   else if (group.any { candidate -> words.any { it.contains(candidate) || candidate.contains(it) && it.length >= 5 } }) { score += 1; matchedGroups++ }
+  }
+  val required = if (groups.size <= 2) groups.size else (groups.size * 2 + 2) / 3
+  if (matchedGroups >= required) memory to score else null
+ }.sortedByDescending { it.second }
+ return scored.map { it.first }
 }
