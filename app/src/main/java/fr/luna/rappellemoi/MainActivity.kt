@@ -118,7 +118,7 @@ fun LunaApp(
  var memories by remember { mutableStateOf<List<Memory>>(emptyList()) }
  var query by remember { mutableStateOf("") }
  var chatInput by remember { mutableStateOf("") }
- var messages by remember { mutableStateOf(listOf(ChatMessage("Coucou ! Je suis là. Pose-moi une question, ou demande-moi de retrouver un souvenir. 🌙", false, "LUNA")) }
+ var messages by remember { mutableStateOf(listOf(ChatMessage("Coucou ! Je suis là. Pose-moi une question, ou demande-moi de retrouver un souvenir. 🌙", false, "LUNA"))) }
  var showAdd by remember { mutableStateOf(false) }
  var showSettings by remember { mutableStateOf(false) }
  var showChat by remember { mutableStateOf(true) }
