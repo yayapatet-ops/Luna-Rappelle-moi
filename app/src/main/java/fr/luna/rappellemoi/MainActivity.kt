@@ -1,6 +1,8 @@
 package fr.luna.rappellemoi
 
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -9,9 +11,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,12 +25,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.room.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.Normalizer
+import java.util.Base64
 import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 @Entity(tableName = "memories")
 data class Memory(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val details: String, val category: String = "Personnel", val createdAt: Long = System.currentTimeMillis())
@@ -40,72 +58,173 @@ class MainActivity : ComponentActivity() {
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
   setContent {
-   LunaApp({ database.memoryDao().all() }, { query ->
-    val allMemories = database.memoryDao().all()
-    findRelevantMemories(query, allMemories)
-   }) { title, details ->
-    database.memoryDao().insert(Memory(title = title, details = details))
-   }
+   LunaApp(
+    loadMemories = { database.memoryDao().all() },
+    searchMemories = { query -> findRelevantMemories(query, database.memoryDao().all()) },
+    saveMemory = { title, details -> database.memoryDao().insert(Memory(title = title, details = details)) },
+    readApiKey = { readEncryptedApiKey() },
+    saveApiKey = { saveEncryptedApiKey(it) },
+    askGemini = { key, question -> askGemini(key, question) }
+   )
   }
  }
+ private fun getOrCreateSecretKey(): SecretKey {
+  val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+  val alias = "luna_gemini_api_key"
+  val existing = store.getKey(alias, null) as? SecretKey
+  if (existing != null) return existing
+  val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+  generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+   .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
+  return generator.generateKey()
+ }
+ private fun saveEncryptedApiKey(value: String) {
+  val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+  cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+  val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+  getSharedPreferences("luna_secure", MODE_PRIVATE).edit()
+   .putString("api_iv", Base64.getEncoder().encodeToString(cipher.iv))
+   .putString("api_data", Base64.getEncoder().encodeToString(encrypted)).apply()
+ }
+ private fun readEncryptedApiKey(): String {
+  val prefs = getSharedPreferences("luna_secure", MODE_PRIVATE)
+  val iv = prefs.getString("api_iv", null) ?: return ""
+  val data = prefs.getString("api_data", null) ?: return ""
+  return try {
+   val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+   cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, Base64.getDecoder().decode(iv)))
+   String(cipher.doFinal(Base64.getDecoder().decode(data)), Charsets.UTF_8)
+  } catch (_: Exception) { "" }
+ }
 }
+
 private val Night = Color(0xFF100D1C)
 private val Panel = Color(0xFF211A35)
 private val Violet = Color(0xFFB99AFF)
 private val Lilac = Color(0xFFE2D5FF)
 private val Muted = Color(0xFFB8ADC9)
 
+data class ChatMessage(val text: String, val fromUser: Boolean, val source: String = "")
+
 @Composable
-fun LunaApp(loadMemories: suspend () -> List<Memory>, searchMemories: suspend (String) -> List<Memory>, saveMemory: suspend (String, String) -> Unit) {
+fun LunaApp(
+ loadMemories: suspend () -> List<Memory>,
+ searchMemories: suspend (String) -> List<Memory>,
+ saveMemory: suspend (String, String) -> Unit,
+ readApiKey: () -> String,
+ saveApiKey: (String) -> Unit,
+ askGemini: suspend (String, String) -> String
+) {
  var memories by remember { mutableStateOf<List<Memory>>(emptyList()) }
  var query by remember { mutableStateOf("") }
+ var chatInput by remember { mutableStateOf("") }
+ var messages by remember { mutableStateOf(listOf(ChatMessage("Coucou ! Je suis là. Pose-moi une question, ou demande-moi de retrouver un souvenir. 🌙", false, "LUNA")) }
  var showAdd by remember { mutableStateOf(false) }
+ var showSettings by remember { mutableStateOf(false) }
+ var showChat by remember { mutableStateOf(true) }
  var title by remember { mutableStateOf("") }
  var details by remember { mutableStateOf("") }
+ var apiKeyInput by remember { mutableStateOf("") }
+ var hasApiKey by remember { mutableStateOf(readApiKey().isNotBlank()) }
+ var busy by remember { mutableStateOf(false) }
  var notice by remember { mutableStateOf("Tes souvenirs restent sur ton téléphone.") }
  val scope = rememberCoroutineScope()
  LaunchedEffect(Unit) { memories = loadMemories() }
- LaunchedEffect(query) { memories = if (query.isBlank()) loadMemories() else searchMemories(query.trim()) }
+ LaunchedEffect(query) { if (!showChat) memories = if (query.isBlank()) loadMemories() else searchMemories(query.trim()) }
  MaterialTheme(colorScheme = darkColorScheme(primary = Violet, secondary = Lilac, background = Night, surface = Panel, onBackground = Lilac, onSurface = Lilac)) {
   Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF171127), Night, Color(0xFF0B0A13))))) {
-   Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 24.dp)) {
+   Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-     Box(Modifier.size(52.dp).background(Color(0xFF30234B), CircleShape), contentAlignment = Alignment.Center) { Text("☾", color = Violet, fontSize = 32.sp) }
-     Spacer(Modifier.width(14.dp))
-     Column { Text("Luna", color = Lilac, fontSize = 29.sp, fontWeight = FontWeight.SemiBold); Text("RAPPELLE-MOI", color = Muted, fontSize = 11.sp, letterSpacing = 3.sp) }
+     Box(Modifier.size(48.dp).background(Color(0xFF30234B), CircleShape), contentAlignment = Alignment.Center) { Text("☾", color = Violet, fontSize = 30.sp) }
+     Spacer(Modifier.width(12.dp))
+     Column(Modifier.weight(1f)) { Text("Luna", color = Lilac, fontSize = 27.sp, fontWeight = FontWeight.SemiBold); Text("RAPPELLE-MOI", color = Muted, fontSize = 10.sp, letterSpacing = 3.sp) }
+     IconButton(onClick = { apiKeyInput = readApiKey(); showSettings = true }) { Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = Violet) }
     }
-    Spacer(Modifier.height(30.dp))
-    Text("Bonsoir ✨", color = Lilac, fontSize = 25.sp, fontWeight = FontWeight.Medium)
-    Spacer(Modifier.height(5.dp))
-    Text("Qu’aimerais-tu retrouver aujourd’hui ?", color = Muted, fontSize = 14.sp)
-    Spacer(Modifier.height(22.dp))
-    OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Chercher dans mes souvenirs…", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Rechercher", tint = Violet) }, singleLine = true, shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF51436A), focusedTextColor = Lilac, unfocusedTextColor = Lilac, cursorColor = Violet))
-    Spacer(Modifier.height(22.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-     Text("MES SOUVENIRS", color = Violet, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-     Spacer(Modifier.weight(1f)); Text("${memories.size}", color = Muted, fontSize = 12.sp)
+    Spacer(Modifier.height(18.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+     FilterChip(selected = showChat, onClick = { showChat = true }, label = { Text("Discussion") })
+     FilterChip(selected = !showChat, onClick = { showChat = false; scope.launch { memories = loadMemories() } }, label = { Text("Mes souvenirs") })
     }
-    Spacer(Modifier.height(12.dp))
-    if (memories.isEmpty()) {
-     Column(Modifier.fillMaxWidth().padding(top = 28.dp).background(Panel, RoundedCornerShape(22.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-      Text("✧", color = Violet, fontSize = 34.sp); Spacer(Modifier.height(8.dp))
-      Text(if (query.isBlank()) "Ton carnet est encore tout neuf" else "Aucun souvenir trouvé", color = Lilac, fontWeight = FontWeight.Medium)
-      Spacer(Modifier.height(5.dp)); Text(if (query.isBlank()) "Ajoutons ensemble ta première petite mémoire." else "Essaie avec d’autres mots.", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(14.dp))
+    if (showChat) {
+     Text("Bonsoir ✨", color = Lilac, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+     Text("On parle de quoi aujourd’hui ?", color = Muted, fontSize = 14.sp)
+     Spacer(Modifier.height(12.dp))
+     LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      items(messages) { message ->
+       Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.fromUser) Alignment.End else Alignment.Start) {
+        if (message.source.isNotBlank()) Text(message.source, color = Violet, fontSize = 10.sp, letterSpacing = 1.2.sp)
+        Box(Modifier.widthIn(max = 320.dp).background(if (message.fromUser) Color(0xFF493568) else Panel, RoundedCornerShape(17.dp)).padding(14.dp)) {
+         Text(message.text, color = Lilac, fontSize = 14.sp)
+        }
+       }
+      }
+      if (busy) item { Text("Luna réfléchit… ✨", color = Violet, fontSize = 13.sp) }
      }
+     Spacer(Modifier.height(10.dp))
+     Row(verticalAlignment = Alignment.CenterVertically) {
+      OutlinedTextField(value = chatInput, onValueChange = { chatInput = it }, modifier = Modifier.weight(1f), placeholder = { Text("Écris à Luna…", color = Muted) }, shape = RoundedCornerShape(18.dp), maxLines = 4, colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF51436A), focusedTextColor = Lilac, unfocusedTextColor = Lilac, cursorColor = Violet))
+      Spacer(Modifier.width(8.dp))
+      IconButton(enabled = chatInput.isNotBlank() && !busy, onClick = {
+       val question = chatInput.trim()
+       chatInput = ""
+       messages = messages + ChatMessage(question, true)
+       busy = true
+       scope.launch {
+        try {
+         val local = searchMemories(question)
+         if (local.isNotEmpty()) {
+          val answer = local.take(3).joinToString("\n\n") { "• ${it.title}\n${it.details}" }
+          messages = messages + ChatMessage(answer, false, "SOUVENIR LOCAL · NON ENVOYÉ À L’IA")
+         } else {
+          val key = readApiKey()
+          if (key.isBlank()) {
+           messages = messages + ChatMessage("Je n’ai trouvé aucun souvenir correspondant. Pour répondre aux questions générales, ajoute ta clé Gemini dans les réglages (⚙️). Tes souvenirs ne sont pas transmis à Google.", false, "MÉMOIRE LOCALE")
+          } else {
+           val answer = withContext(Dispatchers.IO) { askGemini(key, question) }
+           messages = messages + ChatMessage(answer, false, "RÉPONSE DE GEMINI")
+          }
+         }
+        } catch (e: Exception) {
+         messages = messages + ChatMessage("Je n’arrive pas à joindre Gemini pour le moment. Vérifie ta connexion et ta clé API. Détail : ${e.message ?: "erreur inconnue"}", false, "CONNEXION IA")
+        }
+        busy = false
+       }
+      }) { Icon(Icons.Default.Send, contentDescription = "Envoyer", tint = Violet) }
+     }
+     Spacer(Modifier.height(6.dp))
+     Text("Les souvenirs sont recherchés d’abord sur ton téléphone. Seule ta question est envoyée à Gemini si aucun souvenir ne correspond.", color = Muted, fontSize = 10.sp)
     } else {
-     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      items(memories, key = { it.id }) { memory ->
-       Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)) {
-        Text(memory.title, color = Lilac, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Spacer(Modifier.height(5.dp)); Text(memory.details, color = Muted, fontSize = 14.sp)
-        Spacer(Modifier.height(8.dp)); Text(memory.category.uppercase(), color = Violet, fontSize = 10.sp, letterSpacing = 1.5.sp)
+     OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Chercher dans mes souvenirs…", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Rechercher", tint = Violet) }, singleLine = true, shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF51436A), focusedTextColor = Lilac, unfocusedTextColor = Lilac, cursorColor = Violet))
+     Spacer(Modifier.height(18.dp))
+     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text("MES SOUVENIRS", color = Violet, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+      Spacer(Modifier.weight(1f)); Text("${memories.size}", color = Muted, fontSize = 12.sp)
+     }
+     Spacer(Modifier.height(10.dp))
+     if (memories.isEmpty()) {
+      Column(Modifier.fillMaxWidth().padding(top = 25.dp).background(Panel, RoundedCornerShape(22.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+       Text("✧", color = Violet, fontSize = 34.sp)
+       Text(if (query.isBlank()) "Ton carnet est encore tout neuf" else "Aucun souvenir trouvé", color = Lilac, fontWeight = FontWeight.Medium)
+       Text("Ajoutons ensemble tes petites mémoires.", color = Muted, fontSize = 13.sp)
+      }
+     } else {
+      LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+       items(memories, key = { it.id }) { memory ->
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)) {
+         Text(memory.title, color = Lilac, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+         Spacer(Modifier.height(5.dp)); Text(memory.details, color = Muted, fontSize = 14.sp)
+         Spacer(Modifier.height(8.dp)); Text(memory.category.uppercase(), color = Violet, fontSize = 10.sp, letterSpacing = 1.5.sp)
+        }
        }
       }
      }
-    }
-    Spacer(Modifier.weight(1f)); Text(notice, color = Muted, fontSize = 11.sp); Spacer(Modifier.height(12.dp))
-    Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8F6BCB), contentColor = Color.White)) {
-     Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Ajouter un souvenir", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+     Spacer(Modifier.weight(1f))
+     Text(notice, color = Muted, fontSize = 11.sp)
+     Spacer(Modifier.height(10.dp))
+     Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8F6BCB), contentColor = Color.White)) {
+      Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Ajouter un souvenir", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+     }
     }
    }
    if (showAdd) {
@@ -117,58 +236,88 @@ fun LunaApp(loadMemories: suspend () -> List<Memory>, searchMemories: suspend (S
     }, confirmButton = {
      TextButton(onClick = {
       if (title.isNotBlank() && details.isNotBlank()) scope.launch {
-       saveMemory(title.trim(), details.trim())
-       memories = if (query.isBlank()) loadMemories() else searchMemories(query.trim())
+       saveMemory(title.trim(), details.trim()); memories = loadMemories()
        title = ""; details = ""; showAdd = false; notice = "Souvenir enregistré sur cet appareil 💜"
       }
      }) { Text("Enregistrer", color = Violet) }
     }, dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Annuler", color = Muted) } })
    }
+   if (showSettings) {
+    AlertDialog(onDismissRequest = { showSettings = false }, containerColor = Panel, title = { Text("Réglages de Luna 🌙", color = Lilac) }, text = {
+     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text("Clé API Gemini", color = Violet, fontWeight = FontWeight.SemiBold)
+      OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Colle ta clé ici") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+      Text("La clé est chiffrée et conservée sur cet appareil. Elle n’est pas enregistrée dans GitHub. Attention : une clé utilisée dans une application mobile peut être extraite par un appareil compromis. Surveille ton quota dans Google AI Studio.", color = Muted, fontSize = 11.sp)
+      Text(if (hasApiKey) "Une clé est actuellement enregistrée." else "Aucune clé enregistrée.", color = if (hasApiKey) Violet else Muted, fontSize = 12.sp)
+     }
+    }, confirmButton = {
+     TextButton(onClick = {
+      saveApiKey(apiKeyInput.trim()); hasApiKey = apiKeyInput.isNotBlank(); showSettings = false
+     }) { Text("Enregistrer", color = Violet) }
+    }, dismissButton = {
+     TextButton(onClick = { apiKeyInput = ""; saveApiKey(""); hasApiKey = false; showSettings = false }) { Text("Effacer la clé", color = Muted) }
+    })
+   }
   }
  }
+}
+
+private suspend fun askGemini(apiKey: String, question: String): String {
+ val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+ val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+  requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
+  setRequestProperty("Content-Type", "application/json")
+  setRequestProperty("x-goog-api-key", apiKey)
+ }
+ try {
+  val systemPrompt = "Tu es Luna, une assistante chaleureuse, claire et bienveillante qui parle français. Réponds naturellement et utilement. Tu n'as accès à aucun souvenir personnel de l'utilisateur sauf si celui-ci l'écrit explicitement dans sa question. N'invente jamais de faits. Pour les questions de santé, sécurité ou finance, reste prudente."
+  val body = JSONObject().put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", systemPrompt))))
+   .put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", org.json.JSONArray().put(JSONObject().put("text", question)))))
+   .put("generationConfig", JSONObject().put("maxOutputTokens", 1200))
+  connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+  val status = connection.responseCode
+  val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+  val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+  val json = JSONObject(response.ifBlank { "{}" })
+  if (status !in 200..299) {
+   val message = json.optJSONObject("error")?.optString("message") ?: "Erreur HTTP $status"
+   throw IllegalStateException(message)
+  }
+  val candidates = json.optJSONArray("candidates") ?: throw IllegalStateException("Gemini n'a pas renvoyé de réponse.")
+  val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: throw IllegalStateException("Réponse Gemini vide.")
+  val answer = buildString { for (i in 0 until parts.length()) { val part = parts.optJSONObject(i); if (part != null) append(part.optString("text", "")) } }.trim()
+  if (answer.isBlank()) throw IllegalStateException("Réponse Gemini vide.")
+  return answer
+ } finally { connection.disconnect() }
 }
 
 private fun normalizeSearch(value: String): String {
  val noAccents = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
  return noAccents.replace("'", " ").replace("’", " ").replace("-", " ").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
 }
-
 private val semanticGroups = listOf(
  setOf("anniversaire", "anniversaires", "naissance", "ne", "nee", "date", "bougie", "feter", "fete"),
  setOf("cherie", "chere", "compagne", "conjointe", "partenaire", "femme", "amoureuse", "copine", "epouse"),
  setOf("ami", "amie", "copain", "copine", "collegue", "famille", "frere", "soeur", "mere", "pere"),
  setOf("adresse", "habite", "domicile", "maison", "appartement", "lieu"),
  setOf("telephone", "portable", "numero", "mobile"),
- setOf("achat", "achete", "commande", "commande", "prix", "facture", "paye"),
+ setOf("achat", "achete", "commande", "prix", "facture", "paye"),
  setOf("rendez", "rdv", "reservation", "meeting", "reunion"),
  setOf("recette", "cuisine", "ingredient", "plat", "manger")
 )
-private val searchStopWords = setOf(
- "de","du","des","la","le","les","un","une","ma","mon","mes","a","au","aux","et","en","pour","dans","sur","l",
- "quel","quelle","quels","quelles","est","sont","cest","ce","cet","cette","ces","que","qui","quoi","quand",
- "comment","combien","ou","je","tu","il","elle","on","nous","vous","ils","elles","me","te","se","son","sa",
- "ses","leur","leurs","dois","doit","retenir","rappelle","rappeler","souvenir","souvenirs","trouver","donne",
- "moi","dis","dit","aura","aurait","sera","serait","peux","peut","pourrais","avoir","faire","fait","environ"
-)
+private val searchStopWords = setOf("de","du","des","la","le","les","un","une","ma","mon","mes","a","au","aux","et","en","pour","dans","sur","l","quel","quelle","quels","quelles","est","sont","cest","ce","cet","cette","ces","que","qui","quoi","quand","comment","combien","ou","je","tu","il","elle","on","nous","vous","ils","elles","me","te","se","son","sa","ses","leur","leurs","dois","doit","retenir","rappelle","rappeler","souvenir","souvenirs","trouver","donne","moi","dis","dit","aura","aurait","sera","serait","peux","peut","pourrais","avoir","faire","fait","environ")
 private fun findRelevantMemories(query: String, memories: List<Memory>): List<Memory> {
- val normalizedQuery = normalizeSearch(query)
- val queryWords = normalizedQuery.split(" ").filter { it.length > 1 && it !in searchStopWords && !it.all(Char::isDigit) }
+ val queryWords = normalizeSearch(query).split(" ").filter { it.length > 1 && it !in searchStopWords && !it.all(Char::isDigit) }
  if (queryWords.isEmpty()) return emptyList()
- val groups = queryWords.map { word ->
-  semanticGroups.firstOrNull { word in it } ?: setOf(word)
- }.distinct()
- val scored = memories.mapNotNull { memory ->
-  val text = normalizeSearch(memory.title + " " + memory.details)
-  val words = text.split(" ").toSet()
-  var score = 0
-  var matchedGroups = 0
+ val groups = queryWords.map { word -> semanticGroups.firstOrNull { word in it } ?: setOf(word) }.distinct()
+ return memories.mapNotNull { memory ->
+  val words = normalizeSearch(memory.title + " " + memory.details).split(" ").toSet()
+  var score = 0; var matched = 0
   groups.forEach { group ->
    val direct = group.any { candidate -> words.any { it == candidate || (candidate.length >= 5 && it.startsWith(candidate.take(5))) } }
-   if (direct) { score += 3; matchedGroups++ }
-   else if (group.any { candidate -> words.any { it.contains(candidate) || candidate.contains(it) && it.length >= 5 } }) { score += 1; matchedGroups++ }
+   if (direct) { score += 3; matched++ } else if (group.any { candidate -> words.any { it.contains(candidate) || (candidate.contains(it) && it.length >= 5) } }) { score++; matched++ }
   }
   val required = if (groups.size <= 2) groups.size else (groups.size * 2 + 2) / 3
-  if (matchedGroups >= required) memory to score else null
- }.sortedByDescending { it.second }
- return scored.map { it.first }
+  if (matched >= required) memory to score else null
+ }.sortedByDescending { it.second }.map { it.first }
 }
