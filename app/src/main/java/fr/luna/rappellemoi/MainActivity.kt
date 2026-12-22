@@ -23,12 +23,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.room.*
 import kotlinx.coroutines.launch
+import java.text.Normalizer
+import java.util.Locale
 
 @Entity(tableName = "memories")
 data class Memory(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val details: String, val category: String = "Personnel", val createdAt: Long = System.currentTimeMillis())
 @Dao interface MemoryDao {
  @Query("SELECT * FROM memories ORDER BY createdAt DESC") suspend fun all(): List<Memory>
- @Query("SELECT * FROM memories WHERE title LIKE '%' || :query || '%' OR details LIKE '%' || :query || '%' ORDER BY createdAt DESC") suspend fun search(query: String): List<Memory>
  @Insert suspend fun insert(memory: Memory)
 }
 @Database(entities = [Memory::class], version = 1, exportSchema = false)
@@ -39,7 +40,14 @@ class MainActivity : ComponentActivity() {
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
   setContent {
-   LunaApp({ database.memoryDao().all() }, { database.memoryDao().search(it) }) { title, details ->
+   LunaApp({ database.memoryDao().all() }, { query ->
+    val ignored = setOf("de", "du", "des", "la", "le", "les", "un", "une", "ma", "mon", "mes", "a", "au", "aux", "et", "en", "pour", "dans", "sur", "l")
+    val terms = normalizeSearch(query).split(" ").filter { it.length > 1 && it !in ignored }
+    database.memoryDao().all().filter { memory ->
+     val text = normalizeSearch(memory.title + " " + memory.details)
+     terms.isNotEmpty() && terms.all { text.contains(it) }
+    }
+   }) { title, details ->
     database.memoryDao().insert(Memory(title = title, details = details))
    }
   }
@@ -122,4 +130,9 @@ fun LunaApp(loadMemories: suspend () -> List<Memory>, searchMemories: suspend (S
    }
   }
  }
+}
+
+private fun normalizeSearch(value: String): String {
+ val noAccents = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+ return noAccents.replace("'", " ").replace("’", " ").replace("-", " ").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
 }
