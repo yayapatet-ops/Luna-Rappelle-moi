@@ -176,6 +176,8 @@ fun LunaApp(
          if (local.isNotEmpty()) {
           val answer = local.take(3).joinToString("\n\n") { "• ${it.title}\n${it.details}" }
           messages = messages + ChatMessage(answer, false, "SOUVENIR LOCAL · NON ENVOYÉ À L’IA")
+         } else if (looksLikePersonalRecallQuestion(question)) {
+          messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question à Gemini, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande sans donnée personnelle.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
          } else {
           val key = readApiKey()
           if (key.isBlank()) {
@@ -289,6 +291,12 @@ private suspend fun askGemini(apiKey: String, question: String): String {
   if (answer.isBlank()) throw IllegalStateException("Réponse Gemini vide.")
   return answer
  } finally { connection.disconnect() }
+}
+
+private fun looksLikePersonalRecallQuestion(value: String): Boolean {
+ val q = " " + normalizeSearch(value) + " "
+ val markers = listOf(" mon ", " ma ", " mes ", " notre ", " nos ", " chez moi ", " ou ai je ", " ou est ", " ou sont ", " quand est ", " quelle date ", " anniversaire de ma ", " date de ma ", " mon passeport ")
+ return markers.any { q.contains(it) }
 }
 
 private fun normalizeSearch(value: String): String {
