@@ -1,6 +1,9 @@
-const SYSTEM_PROMPT = `Tu es Luna, une assistante chaleureuse, claire et bienveillante qui parle français.
+const MODEL = "@cf/zai-org/glm-4.7-flash";
+
+const SYSTEM_PROMPT = `Tu es Luna, une assistante qui parle français.
 Réponds naturellement, avec précision et sans longueur inutile.
-Tu n'as accès à aucun souvenir personnel de l'utilisateur. N'affirme jamais connaître ses souvenirs, ses proches ou ses habitudes.
+Tu réponds uniquement à des questions générales. Tu n'as accès à aucun souvenir personnel de l'utilisateur.
+N'affirme jamais connaître ses souvenirs, ses proches ou ses habitudes.
 N'invente jamais de faits, de sources ou de capacités. Si une information manque ou est incertaine, dis-le simplement.
 Pour les questions de santé, de sécurité ou de finance, reste prudente et distingue information générale et conseil personnalisé.`;
 
@@ -14,15 +17,19 @@ function json(data, status = 200) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "Luna API", configured: Boolean(env.OPENAI_API_KEY && env.LUNA_ACCESS_TOKEN) });
+      return json({ ok: true, service: "Luna API", provider: "Cloudflare Workers AI", model: MODEL,
+        configured: Boolean(env.AI && env.LUNA_ACCESS_TOKEN) });
     }
+
     if (request.method !== "POST" || url.pathname !== "/chat") {
       return json({ error: "Route introuvable." }, 404);
     }
-    if (!env.OPENAI_API_KEY || !env.LUNA_ACCESS_TOKEN) {
-      return json({ error: "Le serveur Luna n'est pas encore configuré." }, 503);
+    if (!env.AI || !env.LUNA_ACCESS_TOKEN) {
+      return json({ error: "Le service Luna n'est pas encore configuré sur Cloudflare." }, 503);
     }
+
     const authorization = request.headers.get("authorization") || "";
     const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
     if (!supplied || supplied !== env.LUNA_ACCESS_TOKEN) {
@@ -37,53 +44,34 @@ export default {
     } catch {
       return json({ error: "Requête JSON invalide." }, 400);
     }
+
     const question = typeof payload.question === "string" ? payload.question.trim() : "";
     if (!question || question.length > 4000) {
       return json({ error: "La question est vide ou trop longue (4 000 caractères maximum)." }, 400);
     }
 
-    let upstream;
     try {
-      upstream = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          "authorization": `Bearer ${env.OPENAI_API_KEY}`,
-          "content-type": "application/json"
-        },
-        body: JSON.stringify({
-          model: env.OPENAI_MODEL || "gpt-6-luna",
-          reasoning: { effort: "none" },
-          max_output_tokens: 500,
-          input: [
-            { role: "system", content: [{ type: "input_text", text: SYSTEM_PROMPT }] },
-            { role: "user", content: [{ type: "input_text", text: question }] }
-          ]
-        }),
-        signal: AbortSignal.timeout(22000)
+      const result = await env.AI.run(MODEL, {
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: question }
+        ],
+        max_tokens: 700,
+        temperature: 0.6
       });
-    } catch {
-      return json({ error: "Impossible de joindre OpenAI pour le moment. Réessaie dans un instant." }, 502);
-    }
 
-    const raw = await upstream.text();
-    let data = {};
-    try { data = raw ? JSON.parse(raw) : {}; } catch {}
-    if (!upstream.ok) {
-      const message = data?.error?.message || "Le service OpenAI a refusé la requête.";
-      return json({ error: message.slice(0, 500) }, upstream.status);
-    }
+      const answer = (
+        result?.response ||
+        result?.choices?.[0]?.message?.content ||
+        result?.output_text ||
+        ""
+      ).toString().trim();
 
-    let answer = typeof data.output_text === "string" ? data.output_text : "";
-    if (!answer && Array.isArray(data.output)) {
-      answer = data.output
-        .filter(item => item && item.type === "message" && Array.isArray(item.content))
-        .flatMap(item => item.content)
-        .filter(item => item && item.type === "output_text")
-        .map(item => item.text || "")
-        .join("\n");
+      if (!answer) return json({ error: "Le modèle n'a pas renvoyé de réponse exploitable." }, 502);
+      return json({ answer, provider: "Cloudflare Workers AI", model: MODEL });
+    } catch (error) {
+      // Ne pas renvoyer les détails internes de Cloudflare au téléphone.
+      return json({ error: "Le modèle IA est momentanément indisponible ou son quota gratuit est atteint. Aucun basculement payant n'est effectué par cette application." }, 503);
     }
-    answer = answer.trim();
-    if (!answer) return json({ error: "OpenAI n'a pas renvoyé de texte exploitable." }, 502);
-    return json({ answer, model: env.OPENAI_MODEL || "gpt-6-luna" });
   }
 };
