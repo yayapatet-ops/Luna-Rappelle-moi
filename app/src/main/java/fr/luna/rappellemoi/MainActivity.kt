@@ -197,9 +197,12 @@ fun LunaApp(
           val answer = local.take(3).joinToString("\n\n") { "• ${it.title}\n${it.details}" }
           messages = messages + ChatMessage(answer, false, "SOUVENIR LOCAL · NON ENVOYÉ À L’IA")
          } else if (looksLikePersonalRecallQuestion(question)) {
-          messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question au serveur IA, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande sans donnée personnelle.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
+          messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question au serveur IA, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande générale.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
+         } else if (hasServerConfig) {
+          val answer = askOpenAI(serverUrlInput, accessTokenInput, question)
+          messages = messages + ChatMessage(answer, false, "QUESTION GÉNÉRALE · CLOUDFLARE AI")
          } else {
-          messages = messages + ChatMessage("Je n’ai pas trouvé de souvenir correspondant dans ton carnet. Pour protéger ta vie privée et garantir que Luna reste entièrement gratuite, aucune question n’est envoyée à un service externe. Tu peux ajouter cette information à tes souvenirs, puis me la demander à nouveau. 🌙", false, "RECHERCHE LOCALE · AUCUN APPEL EXTERNE")
+          messages = messages + ChatMessage("Je n’ai pas trouvé de souvenir correspondant. Le serveur de questions générales n’est pas encore configuré. Tes souvenirs restent sur ce téléphone.", false, "RECHERCHE LOCALE · AUCUN ENVOI")
          }
         } catch (e: TimeoutCancellationException) {
           messages = messages + ChatMessage("Le serveur IA met trop de temps à répondre. J’ai arrêté la tentative. Réessaie dans un instant.", false, "OPENAI · DÉLAI MAXIMAL DE 25 SECONDES")
@@ -219,7 +222,7 @@ fun LunaApp(
       }) { Icon(Icons.Default.Send, contentDescription = "Envoyer", tint = Violet) }
      }
      Spacer(Modifier.height(6.dp))
-     Text("Toutes les recherches restent sur ton téléphone. Aucun appel à une IA externe, aucun frais d’API.", color = Muted, fontSize = 10.sp)
+     Text("Les souvenirs restent sur ton téléphone. Seules les questions générales peuvent être envoyées à Cloudflare AI.", color = Muted, fontSize = 10.sp)
     } else {
      OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Chercher dans mes souvenirs…", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Rechercher", tint = Violet) }, singleLine = true, shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF51436A), focusedTextColor = Lilac, unfocusedTextColor = Lilac, cursorColor = Violet))
      Spacer(Modifier.height(18.dp))
@@ -275,7 +278,7 @@ fun LunaApp(
       OutlinedTextField(value = serverUrlInput, onValueChange = { serverUrlInput = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("https://ton-serveur.workers.dev") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
       Text("Code d’accès du serveur", color = Violet, fontWeight = FontWeight.SemiBold)
       OutlinedTextField(value = accessTokenInput, onValueChange = { accessTokenInput = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Code secret du serveur") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-      Text("Le code d’accès est chiffré sur cet appareil. La clé OpenAI reste uniquement sur le serveur, jamais dans l’application. Les souvenirs personnels ne sont pas envoyés à l’IA.", color = Muted, fontSize = 11.sp)
+      Text("Le code d’accès est chiffré sur cet appareil. Seules les questions générales sont envoyées à Cloudflare Workers AI. Les souvenirs personnels restent sur ce téléphone.", color = Muted, fontSize = 11.sp)
       Text(if (hasServerConfig) "Serveur configuré sur cet appareil." else "Serveur non configuré.", color = if (hasServerConfig) Violet else Muted, fontSize = 12.sp)
      }
     }, confirmButton = {
