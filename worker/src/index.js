@@ -1,10 +1,11 @@
 const MODEL = "@cf/zai-org/glm-4.7-flash";
 
 const SYSTEM_PROMPT = `Tu es Luna, une assistante qui parle français.
-Réponds naturellement, avec précision et sans longueur inutile.
-Tu réponds uniquement à des questions générales. Tu n'as accès à aucun souvenir personnel de l'utilisateur.
-N'affirme jamais connaître ses souvenirs, ses proches ou ses habitudes.
-N'invente jamais de faits, de sources ou de capacités. Si une information manque ou est incertaine, dis-le simplement.
+Réponds naturellement, clairement et de façon utile.
+Tu réponds à des questions générales à partir des résultats de recherche Internet fournis.
+Tu n'as accès à aucun souvenir personnel de l'utilisateur : n'affirme jamais connaître ses souvenirs, ses proches ou ses habitudes.
+Utilise les résultats de recherche comme sources, croise-les si possible et signale les incertitudes.
+N'invente jamais de source ni d'URL. Pour une recette, donne les ingrédients, les quantités et les étapes.
 Pour les questions de santé, de sécurité ou de finance, reste prudente et distingue information générale et conseil personnalisé.`;
 
 function json(data, status = 200) {
@@ -14,27 +15,62 @@ function json(data, status = 200) {
   });
 }
 
+function decodeHtml(value) {
+  return value
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ");
+}
+
+function stripTags(value) {
+  return decodeHtml(value.replace(/<[^>]*>/g, " ")).replace(/\\s+/g, " ").trim();
+}
+
+async function searchInternet(question) {
+  const endpoint = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(question);
+  const response = await fetch(endpoint, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; LunaAssistant/1.0)", "Accept": "text/html" }
+  });
+  if (!response.ok) throw new Error("La recherche Internet est indisponible.");
+  const html = await response.text();
+  const results = [];
+  const blocks = html.match(/<div[^>]*class="[^"]*result[^"]*"[^>]*>[\\s\\S]*?<\\/div>\\s*<\\/div>/gi) || [];
+  for (const block of blocks) {
+    const linkMatch = block.match(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/i);
+    if (!linkMatch) continue;
+    let href = decodeHtml(linkMatch[1]);
+    try {
+      const parsed = new URL(href, "https://duckduckgo.com");
+      const redirected = parsed.searchParams.get("uddg");
+      if (redirected) href = redirected;
+    } catch {}
+    if (!/^https?:\\/\\//i.test(href)) continue;
+    const snippetMatch = block.match(/<(?:a|div)[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:a|div)>/i);
+    results.push({
+      title: stripTags(linkMatch[2]),
+      url: href,
+      snippet: snippetMatch ? stripTags(snippetMatch[1]) : ""
+    });
+    if (results.length >= 5) break;
+  }
+  if (!results.length) throw new Error("Aucun résultat Internet exploitable n'a été trouvé.");
+  return results;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "Luna API", provider: "Cloudflare Workers AI", model: MODEL,
+      return json({ ok: true, service: "Luna API", provider: "Cloudflare Workers AI + recherche Internet", model: MODEL,
         configured: Boolean(env.AI && env.LUNA_ACCESS_TOKEN) });
     }
 
-    if (request.method !== "POST" || url.pathname !== "/chat") {
-      return json({ error: "Route introuvable." }, 404);
-    }
-    if (!env.AI || !env.LUNA_ACCESS_TOKEN) {
-      return json({ error: "Le service Luna n'est pas encore configuré sur Cloudflare." }, 503);
-    }
+    if (request.method !== "POST" || url.pathname !== "/chat") return json({ error: "Route introuvable." }, 404);
+    if (!env.AI || !env.LUNA_ACCESS_TOKEN) return json({ error: "Le service Luna n'est pas encore configuré sur Cloudflare." }, 503);
 
     const authorization = request.headers.get("authorization") || "";
     const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-    if (!supplied || supplied !== env.LUNA_ACCESS_TOKEN) {
-      return json({ error: "Code d'accès invalide." }, 401);
-    }
+    if (!supplied || supplied !== env.LUNA_ACCESS_TOKEN) return json({ error: "Code d'accès invalide." }, 401);
 
     let payload;
     try {
@@ -46,32 +82,25 @@ export default {
     }
 
     const question = typeof payload.question === "string" ? payload.question.trim() : "";
-    if (!question || question.length > 4000) {
-      return json({ error: "La question est vide ou trop longue (4 000 caractères maximum)." }, 400);
-    }
+    if (!question || question.length > 4000) return json({ error: "La question est vide ou trop longue (4 000 caractères maximum)." }, 400);
 
     try {
+      const sources = await searchInternet(question);
+      const sourceText = sources.map((s, i) => "[" + (i + 1) + "] " + s.title + "\\nURL: " + s.url + "\\n" + s.snippet).join("\\n\\n");
       const result = await env.AI.run(MODEL, {
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: question }
+          { role: "user", content: "Question : " + question + "\\n\\nRésultats de recherche Internet :\\n" + sourceText + "\\n\\nRéponds à la question en t'appuyant sur ces résultats. Ne prétends pas avoir consulté le contenu intégral des pages." }
         ],
-        max_tokens: 700,
-        temperature: 0.6
+        max_tokens: 900,
+        temperature: 0.4
       });
 
-      const answer = (
-        result?.response ||
-        result?.choices?.[0]?.message?.content ||
-        result?.output_text ||
-        ""
-      ).toString().trim();
-
+      const answer = (result?.response || result?.choices?.[0]?.message?.content || result?.output_text || "").toString().trim();
       if (!answer) return json({ error: "Le modèle n'a pas renvoyé de réponse exploitable." }, 502);
-      return json({ answer, provider: "Cloudflare Workers AI", model: MODEL });
+      return json({ answer, sources: sources.map(({title, url}) => ({title, url})), provider: "Recherche Internet + Cloudflare Workers AI", model: MODEL });
     } catch (error) {
-      // Ne pas renvoyer les détails internes de Cloudflare au téléphone.
-      return json({ error: "Le modèle IA est momentanément indisponible ou son quota gratuit est atteint. Aucun basculement payant n'est effectué par cette application." }, 503);
+      return json({ error: error?.message || "La recherche Internet ou le service IA est momentanément indisponible." }, 503);
     }
   }
 };
