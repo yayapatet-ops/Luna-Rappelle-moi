@@ -196,8 +196,6 @@ fun LunaApp(
          if (local.isNotEmpty()) {
           val answer = local.take(3).joinToString("\n\n") { "• ${it.title}\n${it.details}" }
           messages = messages + ChatMessage(answer, false, "SOUVENIR LOCAL · NON ENVOYÉ À L’IA")
-         } else if (looksLikePersonalRecallQuestion(question)) {
-          messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question au serveur IA, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande générale.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
          } else if (hasServerConfig) {
           messages = messages + ChatMessage("Je n’ai rien trouvé dans tes souvenirs. Je cherche sur Internet… 🌐", false, "RECHERCHE INTERNET")
           val answer = askOpenAI(serverUrlInput, accessTokenInput, question)
