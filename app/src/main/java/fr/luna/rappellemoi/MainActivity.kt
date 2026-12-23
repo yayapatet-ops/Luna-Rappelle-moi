@@ -341,7 +341,7 @@ private val semanticGroups = listOf(
  setOf("rendez", "rdv", "reservation", "meeting", "reunion"),
  setOf("recette", "cuisine", "ingredient", "plat", "manger")
 )
-private val searchStopWords = setOf("de","du","des","la","le","les","un","une","ma","mon","mes","a","au","aux","et","en","pour","dans","sur","l","quel","quelle","quels","quelles","est","sont","cest","ce","cet","cette","ces","que","qui","quoi","quand","comment","combien","ou","je","tu","il","elle","on","nous","vous","ils","elles","me","te","se","son","sa","ses","leur","leurs","dois","doit","retenir","rappelle","rappeler","souvenir","souvenirs","trouver","donne","moi","dis","dit","aura","aurait","sera","serait","peux","peut","pourrais","avoir","faire","fait","environ")
+private val searchStopWords = setOf("de","du","des","la","le","les","un","une","ma","mon","mes","a","au","aux","et","en","pour","dans","sur","l","quel","quelle","quels","quelles","est","sont","cest","ce","cet","cette","ces","que","qui","quoi","quand","comment","combien","ou","je","tu","il","elle","on","nous","vous","ils","elles","me","te","se","son","sa","ses","leur","leurs","dois","doit","retenir","rappelle","rappeler","souvenir","souvenirs","trouver","donne","moi","dis","dit","aura","aurait","sera","serait","peux","peut","pourrais","avoir","faire","fait","environ","sais","savoir","connais","connaitre","connaissance","veux","voudrais","cherche","chercher","estce","qu estce")
 private fun findRelevantMemories(query: String, memories: List<Memory>): List<Memory> {
  val queryWords = normalizeSearch(query).split(" ").filter { it.length > 1 && it !in searchStopWords && !it.all(Char::isDigit) }
  if (queryWords.isEmpty()) return emptyList()
