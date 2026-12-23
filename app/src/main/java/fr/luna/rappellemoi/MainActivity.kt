@@ -205,7 +205,7 @@ fun LunaApp(
           messages = messages + ChatMessage("Je n’ai pas trouvé de souvenir correspondant. Le serveur de questions générales n’est pas encore configuré. Tes souvenirs restent sur ce téléphone.", false, "RECHERCHE LOCALE · AUCUN ENVOI")
          }
         } catch (e: TimeoutCancellationException) {
-          messages = messages + ChatMessage("Le serveur IA met trop de temps à répondre. J’ai arrêté la tentative. Réessaie dans un instant.", false, "OPENAI · DÉLAI MAXIMAL DE 25 SECONDES")
+          messages = messages + ChatMessage("Le serveur IA met trop de temps à répondre. J’ai arrêté la tentative. Réessaie dans un instant.", false, "CLOUDFLARE AI · DÉLAI MAXIMAL DE 25 SECONDES")
         } catch (e: Exception) {
          val raw = e.message ?: "erreur inconnue"
          val diagnostic = when {
@@ -324,7 +324,7 @@ private suspend fun askLunaServer(serverUrl: String, accessToken: String, questi
 
 private fun looksLikePersonalRecallQuestion(value: String): Boolean {
  val q = " " + normalizeSearch(value) + " "
- val markers = listOf(" mon ", " ma ", " mes ", " notre ", " nos ", " chez moi ", " ou ai je ", " ou est ", " ou sont ", " quand est ", " quelle date ", " anniversaire de ma ", " date de ma ", " mon passeport ")
+ val markers = listOf(" mon ", " ma ", " mes ", " notre ", " nos ", " je ", " j ai ", " j avais ", " chez moi ", " ou ai je ", " ou est ", " ou sont ", " quand est ", " quelle date ", " anniversaire de ma ", " date de ma ", " mon passeport ")
  return markers.any { q.contains(it) }
 }
 
