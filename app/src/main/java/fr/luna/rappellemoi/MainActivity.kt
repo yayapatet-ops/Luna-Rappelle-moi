@@ -199,8 +199,9 @@ fun LunaApp(
          } else if (looksLikePersonalRecallQuestion(question)) {
           messages = messages + ChatMessage("Je n’ai pas trouvé ce souvenir dans ton carnet. Je ne transmets pas cette question au serveur IA, car elle semble concerner une information personnelle. Tu peux ajouter le souvenir ou reformuler ta demande générale.", false, "RECHERCHE PERSONNELLE · RESTÉE SUR LE TÉLÉPHONE")
          } else if (hasServerConfig) {
+          messages = messages + ChatMessage("Je n’ai rien trouvé dans tes souvenirs. Je cherche sur Internet… 🌐", false, "RECHERCHE INTERNET")
           val answer = askOpenAI(serverUrlInput, accessTokenInput, question)
-          messages = messages + ChatMessage(answer, false, "QUESTION GÉNÉRALE · CLOUDFLARE AI")
+          messages = messages + ChatMessage(answer, false, "RÉSULTAT DE RECHERCHE INTERNET")
          } else {
           messages = messages + ChatMessage("Je n’ai pas trouvé de souvenir correspondant. Le serveur de questions générales n’est pas encore configuré. Tes souvenirs restent sur ce téléphone.", false, "RECHERCHE LOCALE · AUCUN ENVOI")
          }
