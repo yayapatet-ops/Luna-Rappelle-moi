@@ -94,8 +94,8 @@ export default {
       });
       const answer = (result?.response || result?.choices?.[0]?.message?.content || result?.output_text || "").toString().trim();
       if (!answer) return json({ error: "Le modèle n'a pas renvoyé de réponse exploitable." }, 502);
-      const sourceList = sources.slice(0, 3).map((source, index) => (index + 1) + ". " + source.title + "\\n" + source.url).join("\\n");
-      const answerWithSources = answer + "\\n\\nSources consultées :\\n" + sourceList;
+      const sourceList = sources.slice(0, 3).map((source, index) => (index + 1) + ". " + source.title + "\n" + source.url).join("\n");
+      const answerWithSources = answer + "\n\nSources consultées :\n" + sourceList;
       return json({ answer: answerWithSources, sources: sources.map(({title, url}) => ({title, url})), provider: "Recherche Internet + Cloudflare Workers AI", model: MODEL });
     } catch (error) {
       return json({ error: error?.message || "La recherche Internet ou le service IA est momentanément indisponible." }, 503);
