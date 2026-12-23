@@ -11,18 +11,12 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Install Wrangler
         run: npm install --global wrangler@4
-      - name: Configure OpenAI secret
-        working-directory: worker
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          test -n "$OPENAI_API_KEY" || (echo "Missing OPENAI_API_KEY repository secret" && exit 1)
-          printf '%s' "$OPENAI_API_KEY" | wrangler secret put OPENAI_API_KEY
       - name: Configure Luna access token
         working-directory: worker
         env:
@@ -30,6 +24,6 @@ jobs:
         run: |
           test -n "$LUNA_ACCESS_TOKEN" || (echo "Missing LUNA_ACCESS_TOKEN repository secret" && exit 1)
           printf '%s' "$LUNA_ACCESS_TOKEN" | wrangler secret put LUNA_ACCESS_TOKEN
-      - name: Deploy Worker
+      - name: Deploy Worker with Workers AI binding
         working-directory: worker
         run: wrangler deploy
