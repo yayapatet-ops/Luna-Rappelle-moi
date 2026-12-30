@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rappelle moi ! — Mémoire locale sans IA</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Police Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Icônes Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f0f7ff',
+                            100: '#e0effe',
+                            500: '#2563eb',
+                            600: '#1d4ed8',
+                            700: '#1e40af',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Barre de défilement discrète */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 20px;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Animation d'apparition des bulles */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .animate-msg {
+            animation: fadeInUp 0.25s ease-out forwards;
+        }
+        /* Animation onde micro actif */
+        @keyframes pulseRing {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .mic-active {
+            animation: pulseRing 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased h-[100dvh] flex items-center justify-center sm:p-4">
+
+    <!-- Conteneur principal style PWA mobile-first centré -->
+    <div class="w-full max-w-md h-full sm:h-[88vh] sm:max-h-[820px] bg-white sm:rounded-3xl shadow-xl shadow-slate-200/70 flex flex-col overflow-hidden relative border border-slate-200/60">
+
+        <!-- En-tête -->
+        <header class="px-4 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between shrink-0 z-10">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-brand-500/20 shrink-0">
+                    <i data-lucide="hard-drive" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-bold text-slate-900 text-base leading-tight truncate">Rappelle moi !</h1>
+                    <p class="text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 truncate">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                        <span id="memoryCountLabel">100% local • 0 IA</span>
+                    </p>
+                </div>
+            </div>
+            <button id="openDrawerBtn" type="button" class="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 text-xs font-semibold border border-slate-200/70 shrink-0" title="Ouvrir Mémoire & Rappels">
+                <i data-lucide="layers" class="w-4 h-4 text-brand-600"></i>
+                <span>Mémoire</span>
+                <span id="dueBadge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">0</span>
+            </button>
+        </header>
+
+        <!-- Bannière d'alerte de rappel dû (in-app) -->
+        <div id="reminderAlertBanner" class="hidden px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-amber-950 flex items-center justify-between gap-2 shrink-0 z-10">
+            <div class="flex items-center gap-2 min-w-0">
+                <i data-lucide="bell-ring" class="w-4 h-4 text-amber-600 shrink-0 animate-bounce"></i>
+                <p id="reminderAlertText" class="text-xs font-semibold truncate">Rappel dû !</p>
+            </div>
+            <button id="dismissAlertBtn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold shrink-0">
+                OK
+            </button>
+        </div>
+
+        <!-- Zone de conversation -->
+        <main id="chatContainer" class="flex-1 overflow-y-auto px-4 py-5 space-y-4 bg-slate-50/50 custom-scrollbar">
+            <!-- Les messages seront injectés ici -->
+        </main>
+
+        <!-- Zone basse : Suggestions + Saisie -->
+        <footer class="bg-white border-t border-slate-100 pt-3 pb-4 px-4 shrink-0">
+            <!-- Chips de suggestions rapides -->
+            <div class="flex items-center gap-2 overflow-x-auto pb-3 no-scrollbar">
+                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
+                    Où est mon passeport ?
+                </button>
+                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
+                    Finalement mon passeport est dans le tiroir du bureau
+                </button>
+                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
+                    Rappelle-moi dans 1 minute de vérifier le four
+                </button>
+                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
+                    Recette du risotto
+                </button>
+            </div>
+
+            <!-- Formulaire de saisie -->
+            <form id="chatForm" class="flex items-center gap-2">
+                <div class="relative flex-1 flex items-center bg-slate-100 rounded-2xl border border-slate-200/80 focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 transition-all">
+                    <input
+                        id="userInput"
+                        type="text"
+                        placeholder="Souvenir, rappel ou question..."
+                        autocomplete="off"
+                        class="w-full bg-transparent py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                    >
+                    <!-- Bouton Dictée Vocale -->
+                    <button
+                        id="micBtn"
+                        type="button"
+                        title="Dictée vocale (fr-FR)"
+                        class="absolute right-1.5 p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-slate-200/60 transition-colors hidden"
+                    >
+                        <i data-lucide="mic" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <button
+                    id="sendBtn"
+                    type="submit"
+                    class="p-3 rounded-2xl bg-brand-500 hover:bg-brand-600 active:scale-95 text-white shadow-md shadow-brand-500/25 transition-all flex items-center justify-center shrink-0"
+                    title="Envoyer"
+                >
+                    <i data-lucide="send" class="w-4 h-4"></i>
+                </button>
+            </form>
+            <p id="micStatus" class="text-[11px] text-red-500 font-medium mt-1.5 px-1 hidden flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
+                Écoute en cours... parlez maintenant.
+            </p>
+        </footer>
+
+        <!-- Voile d'arrière-plan du tiroir -->
+        <div id="drawerBackdrop" class="absolute inset-0 bg-slate-900/35 backdrop-blur-[1px] z-20 opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+        <!-- Tiroir Mémoire & Rappels -->
+        <aside id="memoryDrawer" class="absolute inset-y-0 right-0 w-[90%] max-w-sm bg-white shadow-2xl z-30 transform translate-x-full transition-transform duration-300 ease-out flex flex-col">
+            <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="database" class="w-4 h-4 text-brand-500"></i>
+                    <h2 class="font-bold text-slate-900 text-sm">Coffre local</h2>
+                </div>
+                <button id="closeDrawerBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Onglets Mémoires / Rappels -->
+            <div class="grid grid-cols-2 gap-1 p-2 bg-slate-100 mx-4 mt-3 rounded-xl shrink-0">
+                <button id="tabMemories" type="button" class="py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all">
+                    Souvenirs (<span id="tabMemCount">0</span>)
+                </button>
+                <button id="tabReminders" type="button" class="py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                    Rappels (<span id="tabRemCount">0</span>)
+                </button>
+            </div>
+
+            <!-- Contenu onglet Souvenirs -->
+            <div id="panelMemories" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
+                <!-- Ajout rapide -->
+                <form id="quickAddMemoryForm" class="flex gap-2">
+                    <input id="quickMemoryInput" type="text" placeholder="Ajouter un souvenir..." class="flex-1 text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-brand-500">
+                    <button type="submit" class="px-3 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold">
+                        Ajouter
+                    </button>
+                </form>
+
+                <!-- Liste des souvenirs -->
+                <div id="memoryList" class="space-y-2.5"></div>
+            </div>
+
+            <!-- Contenu onglet Rappels -->
+            <div id="panelReminders" class="hidden flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                    <span class="text-[11px] text-slate-600 font-medium">Notifications système</span>
+                    <button id="enableNotifBtn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold">
+                        Activer
+                    </button>
+                </div>
+
+                <!-- Ajout rapide de rappel -->
+                <form id="quickAddReminderForm" class="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                    <input id="quickReminderText" type="text" placeholder="Ex: Acheter du riz" class="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-brand-500">
+                    <div class="flex gap-2">
+                        <input id="quickReminderDate" type="datetime-local" class="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-brand-500">
+                        <button type="submit" class="px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold">
+                            Planifier
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Liste des rappels -->
+                <div id="reminderList" class="space-y-2.5"></div>
+            </div>
+
+            <!-- Pied du tiroir : Export / Import / Vider -->
+            <div class="p-3.5 border-t border-slate-100 bg-slate-50/80 space-y-2 shrink-0">
+                <div class="grid grid-cols-3 gap-2">
+                    <button id="exportJsonBtn" type="button" class="py-2 px-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 flex items-center justify-center gap-1">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i> Export
+                    </button>
+                    <label class="py-2 px-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 flex items-center justify-center gap-1 cursor-pointer">
+                        <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import
+                        <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden">
+                    </label>
+                    <button id="clearAllBtn" type="button" class="py-2 px-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-red-600 flex items-center justify-center gap-1">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Vider
+                    </button>
+                </div>
+                <p id="drawerFeedback" class="text-[11px] text-slate-500 text-center min-h-[16px]"></p>
+            </div>
+        </aside>
+
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. STOCKAGE LOCAL (100% HORS LIGNE, AUCUNE API IA)
+        // ============================================================
+        const MEMORIES_KEY = 'rappelle_moi_offline_memories_v1';
+        const REMINDERS_KEY = 'rappelle_moi_offline_reminders_v1';
+
+        const DEFAULT_MEMORIES = [
+            {
+                id: 'mem-1',
+                text: "J'ai mis mon passeport dans le placard marron",
+                updatedAt: new Date().toISOString()
+            },
+            {
+                id: 'mem-2',
+                text: "L'anniversaire de ma chérie est le 14 mai",
+                updatedAt: new Date().toISOString()
+            },
+            {
+                id: 'mem-3',
+                text: "Le code du cadenas du vélo est 4829",
+                updatedAt: new Date().toISOString()
+            }
+        ];
+
+        // Petite base de connaissances locale intégrée (sans IA)
+        const LOCAL_KNOWLEDGE = [
+            {
+                id: 'kb-risotto',
+                keywords: ['risotto', 'recette', 'riz', 'arborio', 'carnaroli', 'bouillon'],
+                title: 'Recette express du risotto (base 2-3 pers.)',
+                content: '• 200 g de riz Arborio ou Carnaroli\n• 75 cl de bouillon chaud (légumes ou volaille)\n• 1/2 oignon émincé, 2 c. à s. d’huile/beurre\n• 10 cl de vin blanc sec (optionnel), 50 g de parmesan\n1. Faire revenir l’oignon, nacrer le riz 2 min, déglacer au vin.\n2. Ajouter le bouillon louche par louche en remuant ~18 min.\n3. Hors du feu, incorporer beurre froid et parmesan.'
+            },
+            {
+                id: 'kb-conversions',
+                keywords: ['conversion', 'convertir', 'gramme', 'grammes', 'ml', 'litre', 'tasse', 'cuillere', 'degre', 'celsius'],
+                title: 'Conversions rapides en cuisine',
+                content: '• 1 c. à café ≈ 5 ml • 1 c. à soupe ≈ 15 ml\n• 100 g de farine ≈ 125 ml • 100 g de sucre ≈ 100 ml\n• 1 L = 100 cl = 1000 ml'
+            },
+            {
+                id: 'kb-detache',
+                keywords: ['tache', 'vin', 'cafe', 'gras', 'nettoyer', 'detacher'],
+                title: 'Premiers réflexes détachage',
+                content: '• Vin rouge : tamponner, saupoudrer du bicarbonate ou du gros sel, puis laver.\n• Gras : liquide vaisselle directement sur la tache avant lavage.\n• Café : eau tiède + vinaigre blanc dilué.'
+            }
+        ];
+
+        let memories = loadJson(MEMORIES_KEY, DEFAULT_MEMORIES);
+        let reminders = loadJson(REMINDERS_KEY, []);
+        let activeAlertReminderId = null;
+
+        function loadJson(key, fallback) {
+            try {
+                const raw = localStorage.getItem(key);
+                if (!raw) {
+                    localStorage.setItem(key, JSON.stringify(fallback));
+                    return JSON.parse(JSON.stringify(fallback));
+                }
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : JSON.parse(JSON.stringify(fallback));
+            } catch (e) {
+                return JSON.parse(JSON.stringify(fallback));
+            }
+        }
+
+        function persistMemories() {
+            try {
+                localStorage.setItem(MEMORIES_KEY, JSON.stringify(memories));
+            } catch (e) {
+                // Ignore si quota dépassé
+            }
+            renderDrawerUI();
+        }
+
+        function persistReminders() {
+            try {
+                localStorage.setItem(REMINDERS_KEY, JSON.stringify(reminders));
+            } catch (e) {
+                // Ignore si quota dépassé
+            }
+            renderDrawerUI();
+        }
+
+        // ============================================================
+        // 2. RÉFÉRENCES DOM
+        // ============================================================
+        const chatContainer = document.getElementById('chatContainer');
+        const chatForm = document.getElementById('chatForm');
+        const userInput = document.getElementById('userInput');
+        const memoryCountLabel = document.getElementById('memoryCountLabel');
+        const dueBadge = document.getElementById('dueBadge');
+
+        const reminderAlertBanner = document.getElementById('reminderAlertBanner');
+        const reminderAlertText = document.getElementById('reminderAlertText');
+        const dismissAlertBtn = document.getElementById('dismissAlertBtn');
+
+        const memoryDrawer = document.getElementById('memoryDrawer');
+        const drawerBackdrop = document.getElementById('drawerBackdrop');
+        const openDrawerBtn = document.getElementById('openDrawerBtn');
+        const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+
+        const tabMemories = document.getElementById('tabMemories');
+        const tabReminders = document.getElementById('tabReminders');
+        const panelMemories = document.getElementById('panelMemories');
+        const panelReminders = document.getElementById('panelReminders');
+
+        const tabMemCount = document.getElementById('tabMemCount');
+        const tabRemCount = document.getElementById('tabRemCount');
+        const memoryList = document.getElementById('memoryList');
+        const reminderList = document.getElementById('reminderList');
+
+        const quickAddMemoryForm = document.getElementById('quickAddMemoryForm');
+        const quickMemoryInput = document.getElementById('quickMemoryInput');
+        const quickAddReminderForm = document.getElementById('quickAddReminderForm');
+        const quickReminderText = document.getElementById('quickReminderText');
+        const quickReminderDate = document.getElementById('quickReminderDate');
+
+        const enableNotifBtn = document.getElementById('enableNotifBtn');
+        const exportJsonBtn = document.getElementById('exportJsonBtn');
+        const importJsonInput = document.getElementById('importJsonInput');
+        const clearAllBtn = document.getElementById('clearAllBtn');
+        const drawerFeedback = document.getElementById('drawerFeedback');
+
+        const micBtn = document.getElementById('micBtn');
+        const micStatus = document.getElementById('micStatus');
+
+        // ============================================================
+        // 3. NORMALISATION, MOTS-CLÉS & FUZZY MATCHING
+        // ============================================================
+        const STOP_WORDS = new Set([
+            'le', 'la', 'les', 'un', 'une', 'des', 'de', 'du', 'd', 'l',
+            'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'notre', 'votre', 'leur',
+            'et', 'ou', 'est', 'sont', 'a', 'as', 'ai', 'ont', 'en', 'dans', 'sur', 'sous', 'pour', 'par', 'avec', 'sans', 'chez',
+            'je', 'tu', 'il', 'elle', 'on', 'nous', 'vous', 'ils', 'elles', 'me', 'moi', 'te', 'toi',
+            'qui', 'que', 'quoi', 'quand', 'ou', 'comment', 'pourquoi', 'quel', 'quelle', 'quels', 'quelles',
+            'rappelle', 'rappel', 'rappelle-moi', 'dis', 'dis-moi', 'peux', 'peux-tu', 'c', 'ce', 'cet', 'cette', 'ces', 'ne', 'pas',
+            'finalement', 'maintenant', 'enfin', 'fait', 'mis', 'pose', 'range', 'laisse'
+        ]);
+
+        function normalizeText(str) {
+            return String(str || '')
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[’'`]/g, ' ')
+                .replace(/[^a-z0-9\s]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function extractKeywords(str) {
+            return normalizeText(str)
+                .split(' ')
+                .filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+        }
+
+        // Similarité simple (Levenshtein ratio) pour tolérer les fautes légères
+        function similarity(a, b) {
+            if (a === b) return 1;
+            const lenA = a.length;
+            const lenB = b.length;
+            if (!lenA || !lenB) return 0;
+            const dp = Array.from({ length: lenA + 1 }, () => new Array(lenB + 1).fill(0));
+            for (let i = 0; i <= lenA; i++) dp[i][0] = i;
+            for (let j = 0; j <= lenB; j++) dp[0][j] = j;
+            for (let i = 1; i <= lenA; i++) {
+                for (let j = 1; j <= lenB; j++) {
+                    const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                    dp[i][j] = Math.min(
+                        dp[i - 1][j] + 1,
+                        dp[i][j - 1] + 1,
+                        dp[i - 1][j - 1] + cost
+                    );
+                }
+            }
+            return 1 - dp[lenA][lenB] / Math.max(lenA, lenB);
+        }
+
+        function searchMemories(query) {
+            const qKeywords = extractKeywords(query);
+            if (!qKeywords.length) return null;
+
+            let bestMatch = null;
+            let bestScore = 0;
+
+            for (const mem of memories) {
+                const mNorm = normalizeText(mem.text);
+                const mTokens = mNorm.split(' ');
+                let score = 0;
+
+                for (const kw of qKeywords) {
+                    if (mTokens.includes(kw)) {
+                        score += 2.5;
+                    } else if (mNorm.includes(kw)) {
+                        score += 1.5;
+                    } else {
+                        // Fuzzy token match
+                        const bestSim = mTokens.reduce((max, tok) => Math.max(max, similarity(kw, tok)), 0);
+                        if (bestSim >= 0.78) score += 1.2;
+                    }
+                }
+
+                const ratio = score / (qKeywords.length * 2.5);
+                if (score >= 2 && ratio >= 0.35 && score > bestScore) {
+                    bestScore = score;
+                    bestMatch = mem;
+                }
+            }
+
+            return bestMatch;
+        }
+
+        function searchLocalKnowledge(query) {
+            const qNorm = normalizeText(query);
+            const qKeywords = extractKeywords(query);
+
+            let best = null;
+            let bestHits = 0;
+
+            for (const entry of LOCAL_KNOWLEDGE) {
+                let hits = 0;
+                for (const kw of entry.keywords) {
+                    const nKw = normalizeText(kw);
+                    if (qNorm.includes(nKw) || qKeywords.some(qk => similarity(qk, nKw) >= 0.8)) {
+                        hits++;
+                    }
+                }
+                if (hits > bestHits) {
+                    bestHits = hits;
+                    best = entry;
+                }
+            }
+
+            return bestHits >= 1 ? best : null;
+        }
+
+        // ============================================================
+        // 4. MISE À JOUR / AJOUT INTELLIGENT DES SOUVENIRS
+        // ============================================================
+        function findMatchingSubjectMemory(text) {
+            const isUpdatePhrase = /\b(finalement|en fait|rectification|changement|deplace|deplacee|nouveau|nouvelle)\b/i.test(normalizeText(text));
+            const keywords = extractKeywords(text);
+            if (!keywords.length) return null;
+
+            // Cherche un souvenir existant partageant au moins un mot-clé fort (ex: "passeport", "anniversaire", "code")
+            let candidate = null;
+            let maxOverlap = 0;
+
+            for (const mem of memories) {
+                const memKw = new Set(extractKeywords(mem.text));
+                const overlap = keywords.filter(k => memKw.has(k)).length;
+                if (overlap > maxOverlap) {
+                    maxOverlap = overlap;
+                    candidate = mem;
+                }
+            }
+
+            if (candidate && (isUpdatePhrase || maxOverlap >= 2)) {
+                return candidate;
+            }
+            return null;
+        }
+
+        function upsertMemory(text) {
+            const clean = text.trim();
+            const existing = findMatchingSubjectMemory(clean);
+            if (existing) {
+                existing.text = clean;
+                existing.updatedAt = new Date().toISOString();
+                persistMemories();
+                return { action: 'updated', memory: existing };
+            }
+            const created = {
+                id: 'mem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                text: clean,
+                updatedAt: new Date().toISOString()
+            };
+            memories.unshift(created);
+            persistMemories();
+            return { action: 'created', memory: created };
+        }
+
+        // ============================================================
+        // 5. DÉTECTION & GESTION DES RAPPELS PLANIFIÉS
+        // ============================================================
+        function parseReminder(input) {
+            const raw = input.trim();
+            const norm = normalizeText(raw);
+
+            // 1) "dans X minutes / heures"
+            const relMatch = norm.match(/\b(?:dans|en)\s+(\d+)\s*(minute|minutes|min|heure|heures|h)\b(?:\s+(?:de|d|a)?\s*(.+))?/);
+            if (relMatch) {
+                const amount = parseInt(relMatch[1], 10);
+                const unit = relMatch[2];
+                const due = new Date();
+                if (unit.startsWith('h')) {
+                    due.setHours(due.getHours() + amount);
+                } else {
+                    due.setMinutes(due.getMinutes() + amount);
+                }
+                let task = (relMatch[3] || raw)
+                    .replace(/^rappelle[- ]moi\s+(de|d'|a)?\s*/i, '')
+                    .replace(/^(de|d'|a)\s+/i, '')
+                    .trim();
+                return { text: task || raw, dueAt: due.toISOString() };
+            }
+
+            // 2) "demain à 18h (de) faire X" ou "rappelle-moi demain à 18h d'acheter du riz"
+            const tomorrowMatch = norm.match(/\bdemain(?:\s+a\s+(\d{1,2})(?:h|:(\d{2}))?)?(?:\s+(?:de|d|que|qu)?\s*(.+))?/);
+            if (tomorrowMatch && (norm.includes('rappelle') || norm.includes('rappel') || norm.includes('demain'))) {
+                const due = new Date();
+                due.setDate(due.getDate() + 1);
+                const hour = tomorrowMatch[1] ? parseInt(tomorrowMatch[1], 10) : 9;
+                const minute = tomorrowMatch[2] ? parseInt(tomorrowMatch[2], 10) : 0;
+                due.setHours(hour, minute, 0, 0);
+
+                let task = raw
+                    .replace(/rappelle[- ]?moi\s*/i, '')
+                    .replace(/demain(\s+à\s+\d{1,2}(h|:?\d{0,2}))?/i, '')
+                    .replace(/^(de|d'|que|qu')\s*/i, '')
+                    .trim();
+
+                return { text: task || raw, dueAt: due.toISOString() };
+            }
+
+            return null;
+        }
+
+        function addReminder(text, dueIso) {
+            const rem = {
+                id: 'rem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+                text: text.trim(),
+                dueAt: dueIso,
+                triggered: false
+            };
+            reminders.push(rem);
+            reminders.sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+            persistReminders();
+            return rem;
+        }
+
+        function checkDueReminders() {
+            const now = Date.now();
+            let changed = false;
+            let dueCount = 0;
+
+            for (const rem of reminders) {
+                const dueTime = new Date(rem.dueAt).getTime();
+                if (!rem.triggered && dueTime <= now) {
+                    rem.triggered = true;
+                    changed = true;
+                    showReminderAlert(rem);
+                }
+                if (rem.triggered && !rem.acknowledged) {
+                    dueCount++;
+                }
+            }
+
+            if (changed) {
+                persistReminders();
+            }
+
+            if (dueCount > 0) {
+                dueBadge.textContent = String(dueCount);
+                dueBadge.classList.remove('hidden');
+            } else {
+                dueBadge.classList.add('hidden');
+            }
+        }
+
+        function showReminderAlert(rem) {
+            activeAlertReminderId = rem.id;
+            reminderAlertText.textContent = `Rappel : ${rem.text}`;
+            reminderAlertBanner.classList.remove('hidden');
+
+            appendBotMessage({
+                badgeType: 'reminder',
+                badgeLabel: 'Rappel déclenché',
+                text: "C'est l'heure de ton rappel !",
+                note: rem.text
+            });
+
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification('Rappelle moi !', { body: rem.text });
+                } catch (e) {
+                    // Ignore si bloqué
+                }
+            }
+        }
+
+        dismissAlertBtn.addEventListener('click', () => {
+            if (activeAlertReminderId) {
+                const rem = reminders.find(r => r.id === activeAlertReminderId);
+                if (rem) rem.acknowledged = true;
+                persistReminders();
+            }
+            activeAlertReminderId = null;
+            reminderAlertBanner.classList.add('hidden');
+            checkDueReminders();
+        });
+
+        // ============================================================
+        // 6. ROUTAGE D'INTENTION (RAPPEL / QUESTION / SOUVENIR)
+        // ============================================================
+        function detectIntent(input) {
+            const trimmed = input.trim();
+            const norm = normalizeText(trimmed);
+
+            if (/\b(rappelle[- ]?moi\s+dans|dans\s+\d+\s*(min|minute|minutes|h|heure|heures)|rappelle[- ]?moi\s+demain)\b/.test(norm)) {
+                return 'reminder';
+            }
+
+            const questionStarts = [
+                'ou ', 'ou?', 'rappelle', 'c est quand', 'cest quand', 'quand ',
+                'quelle ', 'quel ', 'quels ', 'quelles ', 'comment ', 'pourquoi ',
+                'qui ', 'combien ', 'recette', 'convertir', 'conversion'
+            ];
+            if (trimmed.endsWith('?') || questionStarts.some(q => norm.startsWith(q))) {
+                return 'question';
+            }
+
+            return 'memorize';
+        }
+
+        // ============================================================
+        // 7. RENDU CHAT & TIROIR
+        // ============================================================
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function scrollToBottom() {
+            requestAnimationFrame(() => {
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            });
+        }
+
+        function appendUserMessage(text) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex justify-end animate-msg';
+            wrapper.innerHTML = `
+                <div class="max-w-[82%] bg-brand-500 text-white px-4 py-2.5 rounded-2xl rounded-br-md shadow-sm text-sm leading-relaxed">
+                    ${escapeHtml(text)}
+                </div>
+            `;
+            chatContainer.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        function appendBotMessage({ badgeType, badgeLabel, text, note, subtext, fallbackQuery }) {
+            let badgeClasses = 'bg-slate-100 text-slate-600';
+            let iconName = 'hard-drive';
+
+            if (badgeType === 'saved') {
+                badgeClasses = 'bg-emerald-50 text-emerald-700 border border-emerald-200/70';
+                iconName = 'check-circle-2';
+            } else if (badgeType === 'memory') {
+                badgeClasses = 'bg-blue-50 text-blue-700 border border-blue-200/70';
+                iconName = 'bookmark-check';
+            } else if (badgeType === 'reminder') {
+                badgeClasses = 'bg-amber-50 text-amber-700 border border-amber-200/70';
+                iconName = 'bell';
+            } else if (badgeType === 'fallback') {
+                badgeClasses = 'bg-slate-100 text-slate-700 border border-slate-200/80';
+                iconName = 'compass';
+            }
+
+            const noteHtml = note ? `
+                <div class="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-slate-700 text-xs font-medium whitespace-pre-line">
+                    ${escapeHtml(note)}
+                </div>
+            ` : '';
+
+            const subtextHtml = subtext ? `
+                <p class="mt-1.5 text-[11px] text-slate-400">${escapeHtml(subtext)}</p>
+            ` : '';
+
+            let actionsHtml = '';
+            if (fallbackQuery) {
+                const encoded = encodeURIComponent(fallbackQuery);
+                actionsHtml = `
+                    <div class="mt-3 flex flex-wrap gap-1.5">
+                        <a href="https://duckduckgo.com/?q=${encoded}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
+                            <i data-lucide="globe" class="w-3 h-3"></i> Rechercher sur le web
+                        </a>
+                        <button type="button" data-copy-q="${escapeHtml(fallbackQuery)}" class="copy-q-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
+                            <i data-lucide="copy" class="w-3 h-3"></i> Copier la question
+                        </button>
+                        <button type="button" data-save-note="${escapeHtml(fallbackQuery)}" class="save-note-btn px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-[11px] font-semibold inline-flex items-center gap-1">
+                            <i data-lucide="bookmark-plus" class="w-3 h-3"></i> Enregistrer comme note
+                        </button>
+                    </div>
+                `;
+            }
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex justify-start animate-msg';
+            wrapper.innerHTML = `
+                <div class="max-w-[90%] bg-white border border-slate-200/80 px-4 py-3 rounded-2xl rounded-bl-md shadow-sm text-sm text-slate-800 leading-relaxed">
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold mb-2 ${badgeClasses}">
+                        <i data-lucide="${iconName}" class="w-3 h-3"></i>
+                        <span>${escapeHtml(badgeLabel)}</span>
+                    </div>
+                    <div class="whitespace-pre-line">${escapeHtml(text)}</div>
+                    ${noteHtml}
+                    ${actionsHtml}
+                    ${subtextHtml}
+                </div>
+            `;
+
+            wrapper.querySelectorAll('.copy-q-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const q = btn.getAttribute('data-copy-q') || '';
+                    copyToClipboard(q);
+                    btn.textContent = 'Copié !';
+                });
+            });
+
+            wrapper.querySelectorAll('.save-note-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const q = btn.getAttribute('data-save-note') || '';
+                    upsertMemory(q);
+                    btn.textContent = 'Enregistré';
+                });
+            });
+
+            chatContainer.appendChild(wrapper);
+            lucide.createIcons();
+            scrollToBottom();
+        }
+
+        function copyToClipboard(text) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            } catch (e) {
+                // Ignore
+            }
+        }
+
+        function formatDateFr(iso) {
+            try {
+                return new Date(iso).toLocaleString('fr-FR', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            } catch (e) {
+                return iso;
+            }
+        }
+
+        function renderDrawerUI() {
+            const mCount = memories.length;
+            const rCount = reminders.length;
+
+            memoryCountLabel.textContent = `${mCount} souvenir${mCount > 1 ? 's' : ''} • 100% local`;
+            tabMemCount.textContent = String(mCount);
+            tabRemCount.textContent = String(rCount);
+
+            // Souvenirs
+            if (!mCount) {
+                memoryList.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Aucun souvenir enregistré.</p>`;
+            } else {
+                memoryList.innerHTML = memories.map(mem => `
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                        <p class="text-xs text-slate-800 font-medium leading-relaxed">${escapeHtml(mem.text)}</p>
+                        <div class="flex items-center justify-end gap-1.5">
+                            <button type="button" data-edit-mem="${mem.id}" class="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-600">
+                                Modifier
+                            </button>
+                            <button type="button" data-del-mem="${mem.id}" class="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-medium text-red-600">
+                                Supprimer
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+
+                memoryList.querySelectorAll('[data-edit-mem]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-edit-mem');
+                        const mem = memories.find(m => m.id === id);
+                        if (!mem) return;
+                        quickMemoryInput.value = mem.text;
+                        quickMemoryInput.focus();
+                        memories = memories.filter(m => m.id !== id);
+                        persistMemories();
+                        setDrawerFeedback('Souvenir chargé dans le champ pour modification.');
+                    });
+                });
+
+                memoryList.querySelectorAll('[data-del-mem]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-del-mem');
+                        memories = memories.filter(m => m.id !== id);
+                        persistMemories();
+                    });
+                });
+            }
+
+            // Rappels
+            if (!rCount) {
+                reminderList.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Aucun rappel planifié.</p>`;
+            } else {
+                reminderList.innerHTML = reminders.map(rem => `
+                    <div class="p-3 rounded-xl border ${rem.triggered ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50 border-slate-200/70'} flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-slate-800">${escapeHtml(rem.text)}</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">${formatDateFr(rem.dueAt)} ${rem.triggered ? '• Déclenché' : ''}</p>
+                        </div>
+                        <button type="button" data-del-rem="${rem.id}" class="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                `).join('');
+
+                reminderList.querySelectorAll('[data-del-rem]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-del-rem');
+                        reminders = reminders.filter(r => r.id !== id);
+                        persistReminders();
+                        checkDueReminders();
+                    });
+                });
+            }
+
+            lucide.createIcons();
+        }
+
+        function setDrawerFeedback(msg) {
+            drawerFeedback.textContent = msg;
+            setTimeout(() => {
+                if (drawerFeedback.textContent === msg) drawerFeedback.textContent = '';
+            }, 3000);
+        }
+
+        // ============================================================
+        // 8. TRAITEMENT PRINCIPAL D'UN MESSAGE
+        // ============================================================
+        function handleUserMessage(rawText) {
+            const text = rawText.trim();
+            if (!text) return;
+
+            userInput.value = '';
+            appendUserMessage(text);
+
+            const intent = detectIntent(text);
+
+            if (intent === 'reminder') {
+                const parsed = parseReminder(text);
+                if (parsed) {
+                    const rem = addReminder(parsed.text, parsed.dueAt);
+                    appendBotMessage({
+                        badgeType: 'reminder',
+                        badgeLabel: 'Rappel planifié',
+                        text: `Prévu pour le ${formatDateFr(rem.dueAt)}.`,
+                        note: rem.text
+                    });
+                    checkDueReminders();
+                    return;
+                }
+            }
+
+            if (intent === 'memorize') {
+                const { action, memory } = upsertMemory(text);
+                appendBotMessage({
+                    badgeType: 'saved',
+                    badgeLabel: action === 'updated' ? 'Mémoire mise à jour' : 'Mémoire enregistrée',
+                    text: action === 'updated'
+                        ? "J'ai remplacé ton ancien souvenir par cette nouvelle info."
+                        : "C'est noté en local !",
+                    note: memory.text
+                });
+                return;
+            }
+
+            // Question -> 1) Mémoire personnelle
+            const matchedMem = searchMemories(text);
+            if (matchedMem) {
+                appendBotMessage({
+                    badgeType: 'memory',
+                    badgeLabel: 'Mémoire',
+                    text: "D'après tes souvenirs locaux :",
+                    note: matchedMem.text
+                });
+                return;
+            }
+
+            // Question -> 2) Base locale intégrée (sans IA)
+            const kbHit = searchLocalKnowledge(text);
+            if (kbHit) {
+                appendBotMessage({
+                    badgeType: 'fallback',
+                    badgeLabel: 'Secours sans IA • Fiche locale',
+                    text: kbHit.title,
+                    note: kbHit.content
+                });
+                return;
+            }
+
+            // Question -> 3) Actions rapides sans IA
+            appendBotMessage({
+                badgeType: 'fallback',
+                badgeLabel: 'Secours sans IA',
+                text: "Je n'ai pas cette information dans tes souvenirs locaux ni dans mes fiches intégrées.",
+                subtext: "Aucune API IA n'est appelée.",
+                fallbackQuery: text
+            });
+        }
+
+        // ============================================================
+        // 9. ÉVÉNEMENTS TIROIR, EXPORT/IMPORT, NOTIFS & MICRO
+        // ============================================================
+        function openDrawer() {
+            memoryDrawer.classList.remove('translate-x-full');
+            drawerBackdrop.classList.remove('opacity-0', 'pointer-events-none');
+        }
+
+        function closeDrawer() {
+            memoryDrawer.classList.add('translate-x-full');
+            drawerBackdrop.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        openDrawerBtn.addEventListener('click', openDrawer);
+        closeDrawerBtn.addEventListener('click', closeDrawer);
+        drawerBackdrop.addEventListener('click', closeDrawer);
+
+        tabMemories.addEventListener('click', () => {
+            tabMemories.className = 'py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all';
+            tabReminders.className = 'py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+            panelMemories.classList.remove('hidden');
+            panelReminders.classList.add('hidden');
+        });
+
+        tabReminders.addEventListener('click', () => {
+            tabReminders.className = 'py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all';
+            tabMemories.className = 'py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+            panelReminders.classList.remove('hidden');
+            panelMemories.classList.add('hidden');
+        });
+
+        quickAddMemoryForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const v = quickMemoryInput.value.trim();
+            if (!v) return;
+            upsertMemory(v);
+            quickMemoryInput.value = '';
+            setDrawerFeedback('Souvenir sauvegardé.');
+        });
+
+        quickAddReminderForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = quickReminderText.value.trim();
+            const dt = quickReminderDate.value;
+            if (!text || !dt) return;
+            addReminder(text, new Date(dt).toISOString());
+            quickReminderText.value = '';
+            setDrawerFeedback('Rappel ajouté.');
+            checkDueReminders();
+        });
+
+        enableNotifBtn.addEventListener('click', async () => {
+            if (!('Notification' in window)) {
+                setDrawerFeedback('Notifications non supportées ici.');
+                return;
+            }
+            const perm = await Notification.requestPermission();
+            setDrawerFeedback(perm === 'granted' ? 'Notifications activées.' : 'Permission refusée.');
+        });
+
+        exportJsonBtn.addEventListener('click', () => {
+            const payload = JSON.stringify({ memories, reminders }, null, 2);
+            const blob = new Blob([payload], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'rappelle-moi-sauvegarde.json';
+            a.click();
+            URL.revokeObjectURL(url);
+            setDrawerFeedback('Export JSON téléchargé.');
+        });
+
+        importJsonInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const data = JSON.parse(String(reader.result || '{}'));
+                    if (Array.isArray(data.memories)) memories = data.memories;
+                    if (Array.isArray(data.reminders)) reminders = data.reminders;
+                    persistMemories();
+                    persistReminders();
+                    checkDueReminders();
+                    setDrawerFeedback('Import JSON réussi.');
+                } catch (err) {
+                    setDrawerFeedback('Fichier JSON invalide.');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        });
+
+        clearAllBtn.addEventListener('click', () => {
+            memories = [];
+            reminders = [];
+            persistMemories();
+            persistReminders();
+            checkDueReminders();
+            setDrawerFeedback('Coffre local vidé.');
+        });
+
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleUserMessage(userInput.value);
+        });
+
+        document.querySelectorAll('.suggestion-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                handleUserMessage(chip.textContent.trim());
+            });
+        });
+
+        // Dictée vocale (optionnelle)
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+            micBtn.classList.remove('hidden');
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'fr-FR';
+            recognition.interimResults = false;
+            let listening = false;
+
+            micBtn.addEventListener('click', () => {
+                if (listening) {
+                    recognition.stop();
+                    return;
+                }
+                try { recognition.start(); } catch (e) {}
+            });
+            recognition.onstart = () => {
+                listening = true;
+                micBtn.classList.add('text-red-500', 'bg-red-50', 'mic-active');
+                micStatus.classList.remove('hidden');
+            };
+            recognition.onresult = (ev) => {
+                userInput.value = ev.results[0][0].transcript;
+                userInput.focus();
+            };
+            recognition.onerror = recognition.onend = () => {
+                listening = false;
+                micBtn.classList.remove('text-red-500', 'bg-red-50', 'mic-active');
+                micStatus.classList.add('hidden');
+            };
+        }
+
+        // Initialisation
+        window.addEventListener('DOMContentLoaded', () => {
+            renderDrawerUI();
+            checkDueReminders();
+            setInterval(checkDueReminders, 10000);
+
+            appendBotMessage({
+                badgeType: 'memory',
+                badgeLabel: '100% Hors ligne',
+                text: "Bienvenue sur Rappelle moi ! Tout est stocké dans ton navigateur, sans Gemini ni clé API. Tu peux mémoriser, mettre à jour un souvenir, planifier un rappel ou tester la recette du risotto."
+            });
+        });
+    </script>
+</body>
+</html>
