@@ -137,11 +137,6 @@
             background: #30283e !important;
             border-color: rgba(204,177,230,.25) !important;
         }
-        .suggestion-chip {
-            background: #30283e !important;
-            border-color: rgba(204,177,230,.18) !important;
-            color: #e8d9f5 !important;
-        }
         .suggestion-chip:hover { background: #443354 !important; color: white !important; }
         #sendBtn, #quickAddMemoryForm button, #quickAddReminderForm button {
             background: linear-gradient(135deg,#9b75bf,#76539b) !important;
@@ -174,25 +169,28 @@
         #chatContainer .animate-msg.justify-end > div { border-bottom-right-radius: 6px !important; }
         #chatContainer .animate-msg:not(.justify-end) > div { border-bottom-left-radius: 6px !important; }
         footer { padding: 13px 15px max(16px, env(safe-area-inset-bottom)) !important; }
-        footer:before {
-            content: "Quelques idées pour commencer";
-            display: block;
-            color: #c9b8dc;
-            font-size: 11px;
-            font-weight: 600;
-            letter-spacing: .2px;
-            margin: 0 0 9px 3px;
-        }
-        .suggestion-chip {
-            border-radius: 999px !important;
-            padding: 9px 13px !important;
-            font-size: 12px !important;
-            white-space: nowrap;
-        }
         #chatForm > div { border-radius: 24px !important; padding-left: 2px; }
         #userInput { padding-top: 15px !important; padding-bottom: 15px !important; font-size: 14px !important; }
         #sendBtn { width: 49px; height: 49px; border-radius: 50% !important; }
         .search-web-btn { min-height: 42px; border-radius: 14px !important; }
+        /* Commandes principales plus basses et plus faciles à toucher */
+        header {
+            padding-top: max(28px, calc(env(safe-area-inset-top) + 22px)) !important;
+            padding-bottom: 20px !important;
+            min-height: 104px;
+        }
+        #openDrawerBtn {
+            min-height: 50px !important;
+            padding: 12px 15px !important;
+            font-size: 13px !important;
+            gap: 7px !important;
+            touch-action: manipulation;
+        }
+        #closeDrawerBtn { min-height: 50px !important; min-width: 96px !important; touch-action: manipulation; }
+        #memoryDrawer > div:first-child {
+            padding-top: max(18px, calc(env(safe-area-inset-top) + 10px)) !important;
+            padding-bottom: 16px !important;
+        }
         @media (max-width: 640px) {
             body { padding: 0 !important; }
             body > div { border: 0 !important; border-radius: 0 !important; }
@@ -219,9 +217,9 @@
                     </p>
                 </div>
             </div>
-            <button id="openDrawerBtn" type="button" class="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 text-xs font-semibold border border-slate-200/70 shrink-0" title="Ouvrir Mémoire & Rappels">
+            <button id="openDrawerBtn" type="button" class="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 text-xs font-semibold border border-slate-200/70 shrink-0" title="Ouvrir Mes souvenirs et rappels">
                 <i data-lucide="layers" class="w-4 h-4 text-brand-600"></i>
-                <span>Mon espace</span>
+                <span>Mes souvenirs</span>
                 <span id="dueBadge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">0</span>
             </button>
         </header>
@@ -242,24 +240,8 @@
             <!-- Les messages seront injectés ici -->
         </main>
 
-        <!-- Zone basse : Suggestions + Saisie -->
+        <!-- Zone de saisie -->
         <footer class="bg-white border-t border-slate-100 pt-3 pb-4 px-4 shrink-0">
-            <!-- Chips de suggestions rapides -->
-            <div class="flex items-center gap-2 overflow-x-auto pb-3 no-scrollbar">
-                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Où ai-je rangé mes papiers ?
-                </button>
-                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Recette du risotto
-                </button>
-                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Quelle est la date de la prise de la Bastille ?
-                </button>
-                <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Recette du risotto
-                </button>
-            </div>
-
             <!-- Formulaire de saisie -->
             <form id="chatForm" class="flex items-center gap-2">
                 <div class="relative flex-1 flex items-center bg-slate-100 rounded-2xl border border-slate-200/80 focus-within:border-brand-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-500/15 transition-all">
@@ -303,10 +285,11 @@
             <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div class="flex items-center gap-2">
                     <i data-lucide="database" class="w-4 h-4 text-brand-500"></i>
-                    <h2 class="font-bold text-slate-900 text-sm">Coffre local</h2>
+                    <h2 class="font-bold text-slate-900 text-sm">Mes souvenirs</h2>
                 </div>
-                <button id="closeDrawerBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors">
-                    <i data-lucide="x" class="w-5 h-5"></i>
+                <button id="closeDrawerBtn" type="button" aria-label="Retour à Luna" class="min-h-[50px] min-w-[96px] px-3 rounded-xl text-sm font-semibold text-violet-100 bg-violet-900/50 border border-violet-300/20 hover:bg-violet-800/70 transition-colors flex items-center justify-center gap-2">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    <span>Retour</span>
                 </button>
             </div>
 
@@ -404,26 +387,9 @@
         ];
 
         // Petite base de connaissances locale intégrée (sans IA)
-        const LOCAL_KNOWLEDGE = [
-            {
-                id: 'kb-risotto',
-                keywords: ['risotto', 'recette', 'riz', 'arborio', 'carnaroli', 'bouillon'],
-                title: 'Recette express du risotto (base 2-3 pers.)',
-                content: '• 200 g de riz Arborio ou Carnaroli\n• 75 cl de bouillon chaud (légumes ou volaille)\n• 1/2 oignon émincé, 2 c. à s. d’huile/beurre\n• 10 cl de vin blanc sec (optionnel), 50 g de parmesan\n1. Faire revenir l’oignon, nacrer le riz 2 min, déglacer au vin.\n2. Ajouter le bouillon louche par louche en remuant ~18 min.\n3. Hors du feu, incorporer beurre froid et parmesan.'
-            },
-            {
-                id: 'kb-conversions',
-                keywords: ['conversion', 'convertir', 'gramme', 'grammes', 'ml', 'litre', 'tasse', 'cuillere', 'degre', 'celsius'],
-                title: 'Conversions rapides en cuisine',
-                content: '• 1 c. à café ≈ 5 ml • 1 c. à soupe ≈ 15 ml\n• 100 g de farine ≈ 125 ml • 100 g de sucre ≈ 100 ml\n• 1 L = 100 cl = 1000 ml'
-            },
-            {
-                id: 'kb-detache',
-                keywords: ['tache', 'vin', 'cafe', 'gras', 'nettoyer', 'detacher'],
-                title: 'Premiers réflexes détachage',
-                content: '• Vin rouge : tamponner, saupoudrer du bicarbonate ou du gros sel, puis laver.\n• Gras : liquide vaisselle directement sur la tache avant lavage.\n• Café : eau tiède + vinaigre blanc dilué.'
-            }
-        ];
+        // Bibliothèque de fiches préenregistrées volontairement vide.
+        // Les questions sans souvenir correspondant pourront être recherchées sur Internet.
+        const LOCAL_KNOWLEDGE = [];
 
         let memories = loadJson(MEMORIES_KEY, DEFAULT_MEMORIES);
         let reminders = loadJson(REMINDERS_KEY, []);
@@ -1224,12 +1190,6 @@
         chatForm.addEventListener('submit', (e) => {
             e.preventDefault();
             handleUserMessage(userInput.value);
-        });
-
-        document.querySelectorAll('.suggestion-chip').forEach(chip => {
-            chip.addEventListener('click', () => {
-                handleUserMessage(chip.textContent.trim());
-            });
         });
 
         // Dictée vocale (optionnelle)
