@@ -79,6 +79,19 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun openSearch(query: String) {
+            val safeQuery = query.take(500)
+            runOnUiThread {
+                try {
+                    val searchUri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(safeQuery))
+                    startActivity(Intent(Intent.ACTION_VIEW, searchUri))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Aucun navigateur disponible", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun showMessage(message: String) {
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show() }
         }
