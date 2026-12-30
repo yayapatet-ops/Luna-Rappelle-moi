@@ -74,6 +74,91 @@
         .mic-active {
             animation: pulseRing 1.5s infinite;
         }
+    
+        /* Nouvelle identité Luna : chaleureuse, nocturne et lisible */
+        body {
+            background: radial-gradient(ellipse at 50% 0%, #35254d 0%, #171322 55%, #100e18 100%) !important;
+            color: #f5efff !important;
+        }
+        body > div {
+            background: #191523 !important;
+            border: 1px solid rgba(202,170,235,.18) !important;
+            box-shadow: 0 24px 80px rgba(0,0,0,.45) !important;
+        }
+        header, footer {
+            background: #211b2d !important;
+            border-color: rgba(202,170,235,.13) !important;
+            color: #f5efff !important;
+        }
+        header h1, #memoryDrawer h2 { color: #fff7ff !important; }
+        header p, footer p { color: #c4b5d5 !important; }
+        #chatContainer {
+            background:
+              radial-gradient(circle at 15% 12%, rgba(166,125,205,.12) 0 1px, transparent 2px),
+              radial-gradient(circle at 82% 28%, rgba(220,190,245,.14) 0 1px, transparent 2px),
+              radial-gradient(circle at 60% 78%, rgba(166,125,205,.10) 0 1px, transparent 2px),
+              #171321 !important;
+        }
+        #chatContainer .animate-msg > div {
+            background: #2a2337 !important;
+            border-color: rgba(204,177,230,.16) !important;
+            color: #f5efff !important;
+            box-shadow: 0 7px 22px rgba(0,0,0,.16) !important;
+        }
+        #chatContainer .animate-msg.justify-end > div,
+        #chatContainer .animate-msg:has(.bg-brand-500) > div {
+            background: linear-gradient(135deg,#76539b,#5d407e) !important;
+            color: white !important;
+        }
+        #chatContainer .animate-msg .bg-slate-50,
+        #chatContainer .animate-msg .bg-slate-100 {
+            background: #211b2d !important;
+            border-color: rgba(204,177,230,.15) !important;
+            color: #eadcf7 !important;
+        }
+        #memoryDrawer {
+            background: #211b2d !important;
+            color: #f5efff !important;
+        }
+        #memoryDrawer h2, #memoryDrawer p, #memoryDrawer span { color: inherit; }
+        #memoryDrawer .bg-slate-50, #memoryDrawer .bg-slate-100,
+        #memoryDrawer .bg-white {
+            background: #2b2438 !important;
+            border-color: rgba(204,177,230,.17) !important;
+            color: #f3eaff !important;
+        }
+        #memoryDrawer input, #userInput {
+            background: #30283e !important;
+            border-color: rgba(204,177,230,.22) !important;
+            color: #fff !important;
+        }
+        #userInput::placeholder, #memoryDrawer input::placeholder { color: #b7a8c8 !important; }
+        #chatForm > div {
+            background: #30283e !important;
+            border-color: rgba(204,177,230,.25) !important;
+        }
+        .suggestion-chip {
+            background: #30283e !important;
+            border-color: rgba(204,177,230,.18) !important;
+            color: #e8d9f5 !important;
+        }
+        .suggestion-chip:hover { background: #443354 !important; color: white !important; }
+        #sendBtn, #quickAddMemoryForm button, #quickAddReminderForm button {
+            background: linear-gradient(135deg,#9b75bf,#76539b) !important;
+            box-shadow: 0 5px 16px rgba(137,94,177,.25) !important;
+        }
+        #openDrawerBtn {
+            background: #30283e !important;
+            border-color: rgba(204,177,230,.18) !important;
+            color: #f1e5fb !important;
+        }
+        #drawerBackdrop { background: rgba(9,7,14,.68) !important; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #675579; }
+        @media (max-width: 640px) {
+            body { padding: 0 !important; }
+            body > div { border: 0 !important; border-radius: 0 !important; }
+        }
+
     </style>
 </head>
 <body class="bg-slate-100 text-slate-800 antialiased h-[100dvh] flex items-center justify-center sm:p-4">
@@ -91,7 +176,7 @@
                     <h1 class="font-bold text-slate-900 text-base leading-tight truncate">Rappelle moi !</h1>
                     <p class="text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 truncate">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                        <span id="memoryCountLabel">100% local • 0 IA</span>
+                        <span id="memoryCountLabel">Souvenirs privés • local</span>
                     </p>
                 </div>
             </div>
@@ -739,8 +824,8 @@
                 const encoded = encodeURIComponent(fallbackQuery);
                 actionsHtml = `
                     <div class="mt-3 flex flex-wrap gap-1.5">
-                        <a href="https://duckduckgo.com/?q=${encoded}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
-                            <i data-lucide="globe" class="w-3 h-3"></i> Rechercher sur le web
+                        <a href="https://www.google.com/search?q=${encoded}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
+                            <i data-lucide="globe" class="w-3 h-3"></i> Chercher sur Internet
                         </a>
                         <button type="button" data-copy-q="${escapeHtml(fallbackQuery)}" class="copy-q-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
                             <i data-lucide="copy" class="w-3 h-3"></i> Copier la question
@@ -1137,8 +1222,8 @@
 
             appendBotMessage({
                 badgeType: 'memory',
-                badgeLabel: '100% Hors ligne',
-                text: "Bienvenue sur Rappelle moi ! Tout est stocké dans ton navigateur, sans Gemini ni clé API. Tu peux mémoriser, mettre à jour un souvenir, planifier un rappel ou tester la recette du risotto."
+                badgeLabel: 'Luna est là',
+                text: "Coucou ! Je suis là pour garder tes petits souvenirs, t'aider à retrouver une information et te rappeler ce qui compte. Écris-moi naturellement : tu peux me confier un souvenir, me poser une question ou me demander un rappel. 💜"
             });
         });
     </script>
