@@ -1030,12 +1030,22 @@
                 setDrawerFeedback('Notifications non supportées ici.');
                 return;
             }
+            if (window.AndroidBridge) {
+                AndroidBridge.showMessage('Les notifications Android seront activées dans une prochaine étape.');
+                setDrawerFeedback('Autorisation Android à configurer.');
+                return;
+            }
             const perm = await Notification.requestPermission();
             setDrawerFeedback(perm === 'granted' ? 'Notifications activées.' : 'Permission refusée.');
         });
 
         exportJsonBtn.addEventListener('click', () => {
             const payload = JSON.stringify({ memories, reminders }, null, 2);
+            if (window.AndroidBridge) {
+                AndroidBridge.exportJson(payload);
+                setDrawerFeedback('Préparation de la sauvegarde…');
+                return;
+            }
             const blob = new Blob([payload], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
