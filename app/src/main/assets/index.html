@@ -154,6 +154,45 @@
         }
         #drawerBackdrop { background: rgba(9,7,14,.68) !important; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #675579; }
+        /* Navigation et conversation plus accueillantes */
+        header { padding: 17px 16px !important; }
+        header h1 { font-size: 19px !important; letter-spacing: -.35px; }
+        header .w-10.h-10 {
+            border-radius: 50% !important;
+            background: radial-gradient(circle at 50% 50%, #f5e9ff 0 12%, #b58bd7 13% 17%, #39264f 18% 58%, #171321 59% 100%) !important;
+            box-shadow: 0 0 0 4px rgba(181,139,215,.12), 0 0 24px rgba(181,139,215,.28) !important;
+        }
+        header .w-10.h-10 i { opacity: 0 !important; }
+        #openDrawerBtn { border-radius: 999px !important; padding: 10px 14px !important; }
+        #chatContainer { padding: 22px 16px !important; gap: 18px !important; }
+        #chatContainer .animate-msg > div {
+            max-width: 94% !important;
+            padding: 15px 16px !important;
+            border-radius: 20px !important;
+            line-height: 1.55 !important;
+        }
+        #chatContainer .animate-msg.justify-end > div { border-bottom-right-radius: 6px !important; }
+        #chatContainer .animate-msg:not(.justify-end) > div { border-bottom-left-radius: 6px !important; }
+        footer { padding: 13px 15px max(16px, env(safe-area-inset-bottom)) !important; }
+        footer:before {
+            content: "Quelques idées pour commencer";
+            display: block;
+            color: #c9b8dc;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .2px;
+            margin: 0 0 9px 3px;
+        }
+        .suggestion-chip {
+            border-radius: 999px !important;
+            padding: 9px 13px !important;
+            font-size: 12px !important;
+            white-space: nowrap;
+        }
+        #chatForm > div { border-radius: 24px !important; padding-left: 2px; }
+        #userInput { padding-top: 15px !important; padding-bottom: 15px !important; font-size: 14px !important; }
+        #sendBtn { width: 49px; height: 49px; border-radius: 50% !important; }
+        .search-web-btn { min-height: 42px; border-radius: 14px !important; }
         @media (max-width: 640px) {
             body { padding: 0 !important; }
             body > div { border: 0 !important; border-radius: 0 !important; }
@@ -173,16 +212,16 @@
                     <i data-lucide="hard-drive" class="w-5 h-5"></i>
                 </div>
                 <div class="min-w-0">
-                    <h1 class="font-bold text-slate-900 text-base leading-tight truncate">Rappelle moi !</h1>
+                    <h1 class="font-bold text-base leading-tight truncate">Luna</h1>
                     <p class="text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 truncate">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                        <span id="memoryCountLabel">Souvenirs privés • local</span>
+                        <span id="memoryCountLabel">Tes souvenirs, tes questions, tes rappels</span>
                     </p>
                 </div>
             </div>
             <button id="openDrawerBtn" type="button" class="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 text-xs font-semibold border border-slate-200/70 shrink-0" title="Ouvrir Mémoire & Rappels">
                 <i data-lucide="layers" class="w-4 h-4 text-brand-600"></i>
-                <span>Mémoire</span>
+                <span>Mon espace</span>
                 <span id="dueBadge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">0</span>
             </button>
         </header>
@@ -208,13 +247,13 @@
             <!-- Chips de suggestions rapides -->
             <div class="flex items-center gap-2 overflow-x-auto pb-3 no-scrollbar">
                 <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Où est mon passeport ?
+                    Où ai-je rangé mes papiers ?
                 </button>
                 <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Finalement mon passeport est dans le tiroir du bureau
+                    Recette du risotto
                 </button>
                 <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
-                    Rappelle-moi dans 1 minute de vérifier le four
+                    Quelle est la date de la prise de la Bastille ?
                 </button>
                 <button type="button" class="suggestion-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-600 text-slate-600 text-xs font-medium transition-colors border border-slate-200/50">
                     Recette du risotto
@@ -227,7 +266,7 @@
                     <input
                         id="userInput"
                         type="text"
-                        placeholder="Souvenir, rappel ou question..."
+                        placeholder="Écris-moi naturellement…"
                         autocomplete="off"
                         class="w-full bg-transparent py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none"
                     >
@@ -824,9 +863,9 @@
                 const encoded = encodeURIComponent(fallbackQuery);
                 actionsHtml = `
                     <div class="mt-3 flex flex-wrap gap-1.5">
-                        <a href="https://www.google.com/search?q=${encoded}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
-                            <i data-lucide="globe" class="w-3 h-3"></i> Chercher sur Internet
-                        </a>
+                        <button type="button" data-search-q="${escapeHtml(fallbackQuery)}" class="search-web-btn px-3 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-600 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-md">
+                            <i data-lucide="globe" class="w-4 h-4"></i> Rechercher cette question sur Internet
+                        </button>
                         <button type="button" data-copy-q="${escapeHtml(fallbackQuery)}" class="copy-q-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
                             <i data-lucide="copy" class="w-3 h-3"></i> Copier la question
                         </button>
@@ -851,6 +890,17 @@
                     ${subtextHtml}
                 </div>
             `;
+
+            wrapper.querySelectorAll('.search-web-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const q = btn.getAttribute('data-search-q') || '';
+                    if (window.AndroidBridge && AndroidBridge.openSearch) {
+                        AndroidBridge.openSearch(q);
+                    } else {
+                        window.location.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+                    }
+                });
+            });
 
             wrapper.querySelectorAll('.copy-q-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
